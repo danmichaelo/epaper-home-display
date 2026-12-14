@@ -3,3 +3,4 @@ secrets.yaml
 .venv/
 __pycache__/
 .env
+quays.toml

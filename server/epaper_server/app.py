@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 import aiohttp
 from aiohttp import web
 
+from .departures import QuayDepartures, QuaySpec, fetch_departures
 from .device import call_action
 from .frame import FRAME_SIZE, frame_etag, frame_to_image, image_to_frame
 from .nowcast import Nowcast, NowcastClient
@@ -32,6 +33,13 @@ class Config:
     device_key: str | None = None
     # MET Norway requires a User-Agent identifying the app and a way to contact you.
     met_user_agent: str = "epaper-experiment/0.1"
+    # Entur quays to show departures for; empty = no departures panel.
+    quays: tuple[QuaySpec, ...] = ()
+    # Entur requires an ET-Client-Name header, "<company>-<application>".
+    entur_client_name: str = "private-epaper_experiment"
+    # Credit MET Norway and Entur on the display. Their licences require it when
+    # the display is shared or public; a private one at home can turn it off.
+    show_credits: bool = True
 
 
 @dataclass
@@ -107,6 +115,8 @@ class Renderer:
         if config.latitude is not None and config.longitude is not None:
             self._nowcast_client = NowcastClient(session, config.latitude, config.longitude, config.met_user_agent)
         self._nowcast_error: str | None = None
+        self._departures: tuple[QuayDepartures, ...] | None = None
+        self._departures_error: str | None = None
 
     async def _refresh_weather(self) -> None:
         cfg = self._config
@@ -135,11 +145,35 @@ class Renderer:
             self._nowcast_error = str(err) or type(err).__name__
             return self._nowcast_client.cached
 
+    async def _refresh_departures(self) -> None:
+        # Fetched on every render (once a minute by default), so countdowns
+        # follow real-time delays. Entur's limits allow far more.
+        cfg = self._config
+        if not cfg.quays:
+            return
+        try:
+            self._departures = await fetch_departures(self._session, cfg.quays, cfg.entur_client_name)
+            self._departures_error = None
+        except Exception as err:  # noqa: BLE001 - keep the last good departures
+            _LOGGER.warning("Departures fetch failed: %s", err)
+            self._departures_error = str(err) or type(err).__name__
+
     async def render_once(self) -> bool:
         await self._refresh_weather()
         nowcast = await self._refresh_nowcast()
+        await self._refresh_departures()
+        departures = self._departures
+        if departures is None and self._config.quays:
+            departures = ()  # configured but never fetched: show "unavailable"
         image = render_dashboard(
-            datetime.now(self._tz), self._weather, self._weather_error, nowcast, self._nowcast_error
+            datetime.now(self._tz),
+            self._weather,
+            self._weather_error,
+            nowcast,
+            self._nowcast_error,
+            departures,
+            self._departures_error,
+            self._config.show_credits,
         )
         changed = self._state.set(image_to_frame(image))
         if changed:

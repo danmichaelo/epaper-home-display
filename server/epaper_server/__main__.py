@@ -7,15 +7,36 @@ already set in the environment take precedence over it.
 import asyncio
 import logging
 import os
+from pathlib import Path
 
 from dotenv import find_dotenv, load_dotenv
 
 from .app import Config, serve
+from .departures import QuaySpec, load_quays
 
 
 def _optional_float(name: str) -> float | None:
     value = os.environ.get(name)
     return float(value) if value else None
+
+
+def _bool(name: str, default: bool) -> bool:
+    value = os.environ.get(name, "").strip().lower()
+    if not value:
+        return default
+    if value in ("1", "true", "yes", "on"):
+        return True
+    if value in ("0", "false", "no", "off"):
+        return False
+    raise ValueError(f"{name} must be true or false, not {value!r}")
+
+
+def _quays_from_file() -> tuple[QuaySpec, ...]:
+    path = Path(os.environ.get("EPAPER_QUAYS_FILE") or "quays.toml")
+    if not path.exists():
+        logging.getLogger(__name__).info("No %s; departures panel disabled", path)
+        return ()
+    return load_quays(path)
 
 
 def config_from_env() -> Config:
@@ -29,6 +50,9 @@ def config_from_env() -> Config:
         device_host=os.environ.get("EPAPER_DEVICE_HOST") or None,
         device_key=os.environ.get("EPAPER_DEVICE_KEY") or None,
         met_user_agent=os.environ.get("EPAPER_MET_USER_AGENT") or Config.met_user_agent,
+        quays=_quays_from_file(),
+        entur_client_name=os.environ.get("EPAPER_ENTUR_CLIENT_NAME") or Config.entur_client_name,
+        show_credits=_bool("EPAPER_SHOW_CREDITS", Config.show_credits),
     )
 
 

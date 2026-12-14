@@ -1,0 +1,14 @@
+# Quays to show departures for, one [[quay]] block each, in display order.
+# Copy to quays.toml and edit. The server reads quays.toml from the directory
+# it starts in, or the file named by EPAPER_QUAYS_FILE.
+#
+#   id           Entur quay ID. Find it on https://stoppested.entur.org
+#   name         Short name shown above the departures
+#   min_minutes  Hide departures sooner than this, e.g. the walk to the stop
+#   mode         "TRAM" (default) or "METRO": the icon in front of the name
+
+[[quay]]
+id = "NSR:Quay:104050"
+name = "Lakkegata skole → Grefsen"
+min_minutes = 3
+mode = "TRAM"

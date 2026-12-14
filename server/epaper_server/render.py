@@ -2,9 +2,12 @@
 
 import math
 from datetime import datetime
+from functools import cache
+from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from .departures import QuayDepartures, minutes_until
 from .frame import HEIGHT, WIDTH
 from .nowcast import Nowcast
 from .weather import Weather
@@ -17,11 +20,23 @@ GRAPH_STEP_MINUTES = 5
 GRAPH_SLOTS = GRAPH_MINUTES // GRAPH_STEP_MINUTES  # 18 bars: now, +5, ..., +85
 SCALE_STEPS_MM_H = (1, 2, 5, 10, 20, 50)
 
+DEPARTURES_PER_LINE = 2
 
-def _font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    # Pillow's bundled default font is scalable (Pillow >= 10.1). Swap in a TTF
-    # with ImageFont.truetype("path/to/font.ttf", size) for a nicer look.
-    return ImageFont.load_default(size=size)
+# Layout: clock, weather and rain graph in a left column; departures on the right.
+LEFT_X1 = 300
+DIVIDER_X = 316
+RIGHT_X0 = 336
+MARGIN = 10
+
+
+# Inter (SIL Open Font License, see fonts/Inter-LICENSE.txt). Pillow's built-in
+# font only covers ASCII, so it can't draw æ, ø and å in Norwegian stop names.
+FONT_PATH = Path(__file__).parent / "fonts" / "Inter-Regular.ttf"
+
+
+@cache
+def _font(size: int) -> ImageFont.FreeTypeFont:
+    return ImageFont.truetype(FONT_PATH, size)
 
 
 def render_dashboard(
@@ -30,30 +45,31 @@ def render_dashboard(
     weather_error: str | None = None,
     nowcast: Nowcast | None = None,
     nowcast_error: str | None = None,
+    departures: tuple[QuayDepartures, ...] | None = None,
+    departures_error: str | None = None,
+    show_credits: bool = True,
 ) -> Image.Image:
     image = Image.new("1", (WIDTH, HEIGHT), WHITE)
     draw = ImageDraw.Draw(image)
     draw.fontmode = "1"  # no anti-aliasing: grey edge pixels would turn into noise
 
-    # Clock: changes every minute, so only this area gets a partial refresh.
-    draw.text((40, 30), now.strftime("%H:%M"), font=_font(160), fill=BLACK)
-    draw.text((44, 210), now.strftime("%A %d %B %Y"), font=_font(36), fill=BLACK)
-
-    draw.line((40, 280, WIDTH - 40, 280), fill=BLACK, width=3)
-
-    # Weather (left column).
+    # Left column: clock, weather, rain graph.
+    draw.text((24, 12), now.strftime("%H:%M"), font=_font(72), fill=BLACK)
     if weather is not None:
-        draw.text((40, 300), f"{weather.temperature_c:.0f}°C", font=_font(96), fill=BLACK)
-        draw.text((44, 405), weather.description, font=_font(28), fill=BLACK)
-        draw.text((44, 440), f"Wind {weather.wind_ms:.0f} m/s", font=_font(24), fill=BLACK)
+        draw.text((24, 112), f"{weather.temperature_c:.0f}°C", font=_font(64), fill=BLACK)
+        draw.text((27, 181), _fit(draw, weather.description, _font(22), LEFT_X1 - 27), font=_font(22), fill=BLACK)
+        draw.text((27, 209), f"Wind {weather.wind_ms:.0f} m/s", font=_font(22), fill=BLACK)
     else:
-        draw.text((40, 320), "Weather", font=_font(36), fill=BLACK)
-        draw.text((40, 360), "unavailable", font=_font(36), fill=BLACK)
+        draw.text((24, 130), "Weather unavailable", font=_font(24), fill=BLACK)
         if weather_error:
-            draw.text((40, 410), weather_error[:28], font=_font(18), fill=BLACK)
+            draw.text((24, 165), _fit(draw, weather_error, _font(16), LEFT_X1 - 24), font=_font(16), fill=BLACK)
+    draw_precipitation(draw, (14, 262, LEFT_X1, HEIGHT - MARGIN), now, nowcast, nowcast_error, show_credits)
 
-    # Precipitation next 90 minutes (right).
-    draw_precipitation(draw, (330, 296, WIDTH - 30, HEIGHT - 10), now, nowcast, nowcast_error)
+    # Right column: departures. They change every minute like the clock, so
+    # the per-minute partial refresh spans both columns.
+    draw.line((DIVIDER_X, 20, DIVIDER_X, HEIGHT - 20), fill=BLACK, width=2)
+    if departures is not None:
+        draw_departures(draw, (RIGHT_X0, MARGIN, WIDTH - 16, HEIGHT - MARGIN), now, departures, departures_error)
 
     return image
 
@@ -74,20 +90,28 @@ def draw_precipitation(
     now: datetime,
     nowcast: Nowcast | None,
     error: str | None = None,
+    show_credits: bool = True,
 ) -> None:
-    """Bar chart of precipitation rate (mm/h), one bar per 5 minutes, like yr.no's nowcast."""
+    """Bar chart of precipitation rate (mm/h), one bar per 5 minutes, like yr.no's nowcast.
+
+    With show_credits, the bottom line credits the data sources, which their
+    licences require when the display is shared or public.
+    """
     x0, y0, x1, y1 = box
     small = _font(18)
-    draw.text((x0, y0), "Precipitation next 90 min (mm/h)", font=_font(22), fill=BLACK)
+    narrow = x1 - x0 < 400
+    message_font = _font(20 if narrow else 24)
 
     # Plot area, leaving room for y labels on the left and x labels below.
     px0, px1 = x0 + 34, x1
-    py0, py1 = y0 + 36, y1 - 46  # below: x labels, then the attribution line
+    # Plot area: room above for the top y label, below for x labels and credits.
+    py0 = y0 + 12
+    py1 = y1 - (46 if show_credits else 28)
     slot_w = (px1 - px0) / GRAPH_SLOTS
 
     def message(text: str) -> None:
         draw.line((px0, py1, px1, py1), fill=BLACK, width=2)
-        draw.text(((px0 + px1) / 2, (py0 + py1) / 2), text, font=_font(24), fill=BLACK, anchor="mm")
+        draw.text(((px0 + px1) / 2, (py0 + py1) / 2), text, font=message_font, fill=BLACK, anchor="mm")
 
     # Rates per 5-minute slot, by nearest step to now + n*5 min.
     slots: list[float | None] = [None] * GRAPH_SLOTS
@@ -116,6 +140,8 @@ def draw_precipitation(
             label = f"{level:g}"
             draw.text((px0 - 6, y), label, font=small, fill=BLACK, anchor="rm")
         draw.line((px0, py1, px1, py1), fill=BLACK, width=2)
+        # The unit, just above the top grid line at the right.
+        draw.text((px1, round(y_for(top)) - 3), "mm/h", font=_font(16), fill=BLACK, anchor="rb")
 
         # Bars.
         for i, rate in enumerate(slots):
@@ -127,13 +153,164 @@ def draw_precipitation(
             draw.rectangle((bx0, by, bx1, py1), fill=BLACK)
 
         if max(known) == 0:
-            draw.text(((px0 + px1) / 2, (py0 + py1) / 2), "No precipitation", font=_font(24), fill=BLACK, anchor="mm")
+            draw.text(
+                ((px0 + px1) / 2, (py0 + py1) / 2), "No precipitation", font=message_font, fill=BLACK, anchor="mm"
+            )
 
-    # X labels: now, +30, +60, +90 minutes.
-    for minutes, label in ((0, "now"), (30, "+30"), (60, "+60"), (90, "+90 min")):
+    # X labels.
+    if narrow:
+        labels = ((0, "now"), (45, "+45"), (90, "+90"))
+    else:
+        labels = ((0, "now"), (30, "+30"), (60, "+60"), (90, "+90 min"))
+    for minutes, label in labels:
         x = px0 + minutes / GRAPH_STEP_MINUTES * slot_w
         draw.line((x, py1, x, py1 + 5), fill=BLACK)
         anchor = "la" if minutes == 0 else ("ra" if minutes == 90 else "ma")
         draw.text((x, py1 + 7), label, font=small, fill=BLACK, anchor=anchor)
 
-    draw.text((x1, y1), "Data: MET Norway (yr.no)", font=_font(14), fill=BLACK, anchor="rd")
+    if show_credits:
+        credit = "Data: MET Norway (yr.no), Entur (NLOD)"
+        if draw.textlength(credit, font=_font(14)) > x1 - x0:
+            credit = "MET Norway (yr.no), Entur (NLOD)"
+        draw.text((x1, y1), credit, font=_font(14), fill=BLACK, anchor="rd")
+
+
+def draw_tram_icon(draw: ImageDraw.ImageDraw, x: float, y: float, h: float) -> float:
+    """A tram seen from the side, h pixels tall with (x, y) its top left. Returns its width."""
+    x, y, h = round(x), round(y), round(h)
+    w = round(h * 1.5)
+    line = max(1, round(h / 12))
+    cx = x + w / 2
+    # Pantograph: a bar on top and a zigzag arm down to the roof. Lines are
+    # centred on their coordinates, so offset the bar to keep it inside the box.
+    top = y + line // 2
+    roof = y + round(h * 0.3)
+    draw.line((cx - w * 0.16, top, cx + w * 0.08, top), fill=BLACK, width=line)
+    draw.line(
+        [(cx - w * 0.04, top), (cx + w * 0.08, y + h * 0.16), (cx - w * 0.06, roof)],
+        fill=BLACK,
+        width=line,
+        joint="curve",
+    )
+    # Body, with a row of windows cut out in white.
+    bottom = y + round(h * 0.8)
+    draw.rounded_rectangle((x, roof, x + w - 1, bottom), radius=max(2, round(h * 0.14)), fill=BLACK)
+    pad = max(2, round(h * 0.12))
+    win_top, win_bottom = roof + pad, roof + pad + max(2, round((bottom - roof) * 0.36))
+    count = 3
+    gap = max(1, round(h * 0.08))
+    win_w = (w - 2 * pad - (count - 1) * gap) / count
+    for i in range(count):
+        wx = x + pad + i * (win_w + gap)
+        draw.rectangle((round(wx), win_top, round(wx + win_w) - 1, win_bottom), fill=WHITE)
+    # Wheels on a rail.
+    r = max(1, round(h * 0.09))
+    for wx in (x + w * 0.25, x + w * 0.75):
+        draw.ellipse((wx - r, bottom - r, wx + r, bottom + r), fill=BLACK)
+    rail_y = y + h - (line + 1) // 2
+    draw.line((x, rail_y, x + w - 1, rail_y), fill=BLACK, width=line)
+    return w
+
+
+def draw_metro_icon(draw: ImageDraw.ImageDraw, x: float, y: float, h: float) -> float:
+    """A circled "T", the T-bane sign, h pixels tall with (x, y) its top left. Returns its width."""
+    x, y, h = round(x), round(y), round(h)
+    ring = max(1, round(h / 10))
+    draw.ellipse((x, y, x + h - 1, y + h - 1), outline=BLACK, width=ring)
+    # The T from rectangles, so it is centred exactly and doesn't depend on the font.
+    stroke = max(2, round(h * 0.14))
+    bar_w = round(h * 0.52)
+    top = y + round(h * 0.26)
+    left = x + (h - bar_w) // 2
+    draw.rectangle((left, top, left + bar_w - 1, top + stroke - 1), fill=BLACK)
+    stem_left = x + (h - stroke) // 2
+    draw.rectangle((stem_left, top, stem_left + stroke - 1, y + round(h * 0.76)), fill=BLACK)
+    return h
+
+
+# Icon per quay mode, with its width as a multiple of its height.
+MODE_ICONS = {"TRAM": (draw_tram_icon, 1.5), "METRO": (draw_metro_icon, 1.0)}
+
+
+def _fit(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont, width: float) -> str:
+    """Shorten text with an ellipsis until it fits in width pixels."""
+    if draw.textlength(text, font=font) <= width:
+        return text
+    while text and draw.textlength(text + "…", font=font) > width:
+        text = text[:-1]
+    return text.rstrip() + "…"
+
+
+def draw_departures(
+    draw: ImageDraw.ImageDraw,
+    box: tuple[int, int, int, int],
+    now: datetime,
+    quays: tuple[QuayDepartures, ...],
+    error: str | None = None,
+) -> None:
+    """Per quay: its mode icon and short name, then one row per line.
+
+    Each row is a line-number badge and the minutes to that line's next
+    departures, e.g. "[17] 4 · 12 min". Departures sooner than the quay's
+    min_minutes are left out; cancelled ones are struck through.
+    """
+    x0, y0, x1, y1 = box
+    if not quays:
+        draw.text((x0, y0), "Departures unavailable", font=_font(26), fill=BLACK)
+        if error:
+            draw.text((x0, y0 + 40), _fit(draw, error, _font(18), x1 - x0), font=_font(18), fill=BLACK)
+        return
+
+    lines = [q.by_line(now, DEPARTURES_PER_LINE) for q in quays]
+    rows = sum(max(1, len(by_line)) for by_line in lines)
+
+    # Base sizes; shrink everything if the quays and lines don't fit.
+    name_h, row_h, gap = 32, 44, 9
+    needed = len(quays) * name_h + rows * row_h + (len(quays) - 1) * gap
+    scale = min(1.0, (y1 - y0) / needed)
+    name_h, row_h, gap = round(name_h * scale), round(row_h * scale), round(gap * scale)
+    name_font = _font(round(25 * scale))
+    font = _font(round(36 * scale))
+    badge_font = _font(round(32 * scale))
+    badge_h = row_h - round(8 * scale)
+    icon_h = round(25 * scale)
+    # Centre each icon in a slot as wide as the widest one, so names line up.
+    slot_w = round(icon_h * max(ratio for _, ratio in MODE_ICONS.values()))
+    space = round(12 * scale)
+
+    y = y0
+    for quay, by_line in zip(quays, lines, strict=True):
+        baseline = y + name_h - round(5 * scale)
+        draw_icon, ratio = MODE_ICONS[quay.mode]
+        draw_icon(draw, x0 + (slot_w - round(icon_h * ratio)) / 2, baseline - icon_h, icon_h)
+        name_x = x0 + slot_w + space
+        draw.text(
+            (name_x, baseline), _fit(draw, quay.name, name_font, x1 - name_x), font=name_font, fill=BLACK, anchor="ls"
+        )
+        y += name_h
+
+        if not by_line:
+            draw.text((x0, y + row_h / 2), "No departures", font=name_font, fill=BLACK, anchor="lm")
+            y += row_h
+        for line, departures in by_line:
+            mid = y + row_h / 2
+            # Line number in white on black, like the signs on the trams.
+            badge_w = max(draw.textlength(line, font=badge_font) + 0.56 * badge_h, badge_h * 1.25)
+            draw.rounded_rectangle(
+                (x0, mid - badge_h / 2, x0 + badge_w, mid + badge_h / 2), radius=round(badge_h * 0.18), fill=BLACK
+            )
+            draw.text((x0 + badge_w / 2, mid), line, font=badge_font, fill=WHITE, anchor="mm")
+            x = x0 + badge_w + space
+            for i, dep in enumerate(departures):
+                if i:
+                    draw.text((x, mid), " · ", font=font, fill=BLACK, anchor="lm")
+                    x += draw.textlength(" · ", font=font)
+                text = str(minutes_until(dep, now))
+                width = draw.textlength(text, font=font)
+                draw.text((x, mid), text, font=font, fill=BLACK, anchor="lm")
+                if dep.cancelled:
+                    draw.line((x, mid, x + width, mid), fill=BLACK, width=3)
+                x += width
+            draw.text((x, mid), " min", font=font, fill=BLACK, anchor="lm")
+            y += row_h
+        y += gap

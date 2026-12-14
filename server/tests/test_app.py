@@ -66,3 +66,27 @@ async def test_failed_notification_is_not_fatal():
     async with aiohttp.ClientSession() as session:
         renderer = Renderer(Config(), FrameState(), session, notify)
         assert await renderer.render_once() is True
+
+
+def test_show_credits_setting(monkeypatch):
+    import pytest
+
+    from epaper_server.__main__ import config_from_env
+
+    monkeypatch.delenv("EPAPER_SHOW_CREDITS", raising=False)
+    monkeypatch.setenv("EPAPER_QUAYS_FILE", "/nonexistent/quays.toml")
+    assert config_from_env().show_credits is True
+    monkeypatch.setenv("EPAPER_SHOW_CREDITS", "false")
+    assert config_from_env().show_credits is False
+    monkeypatch.setenv("EPAPER_SHOW_CREDITS", "nope")
+    with pytest.raises(ValueError, match="EPAPER_SHOW_CREDITS"):
+        config_from_env()
+
+
+def test_credits_line_can_be_hidden():
+    from epaper_server.render import render_dashboard
+
+    now = datetime(2026, 12, 14, 9, 30)
+    with_credits = render_dashboard(now, None, show_credits=True)
+    without = render_dashboard(now, None, show_credits=False)
+    assert with_credits.tobytes() != without.tobytes()
