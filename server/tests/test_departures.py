@@ -20,6 +20,7 @@ from epaper_server.departures import (
 )
 from epaper_server.render import (
     MODE_ICONS,
+    departure_label,
     draw_departures,
     draw_metro_icon,
     draw_tram_icon,
@@ -219,3 +220,10 @@ async def test_fetch_asks_entur_to_cap_departures_per_line(aiohttp_server):
         await fetch_departures(session, (QUAY,), "test-client", url=str(server.make_url("/graphql")))
     assert seen["variables"]["perLine"] >= 2
     assert "numberOfDeparturesPerLineAndDestinationDisplay: $perLine" in seen["query"]
+
+
+def test_departure_label_minutes_then_clock_time():
+    utc_departure = _dep(16)  # 17:26 in Oslo
+    utc_departure = dataclasses.replace(utc_departure, expected=utc_departure.expected.astimezone(ZoneInfo("UTC")))
+    assert departure_label(_dep(4.5), NOW, first=True) == "4 min"
+    assert departure_label(utc_departure, NOW, first=False) == "17:26"  # shown in local time

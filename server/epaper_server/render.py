@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from .departures import QuayDepartures, minutes_until
+from .departures import Departure, QuayDepartures, minutes_until
 from .frame import HEIGHT, WIDTH
 from .nowcast import Nowcast
 from .weather import Weather
@@ -241,6 +241,13 @@ def _fit(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont, wid
     return text.rstrip() + "…"
 
 
+def departure_label(departure: Departure, now: datetime, first: bool) -> str:
+    """Minutes left for a line's first departure ("4 min"), clock time for later ones ("18:15")."""
+    if first:
+        return f"{minutes_until(departure, now)} min"
+    return departure.expected.astimezone(now.tzinfo).strftime("%H:%M")
+
+
 def draw_departures(
     draw: ImageDraw.ImageDraw,
     box: tuple[int, int, int, int],
@@ -250,8 +257,8 @@ def draw_departures(
 ) -> None:
     """Per quay: its mode icon and short name, then one row per line.
 
-    Each row is a line-number badge and the minutes to that line's next
-    departures, e.g. "[17] 4 · 12 min". Departures sooner than the quay's
+    Each row is a line-number badge, the minutes to that line's next
+    departure and the time of the one after, e.g. "[17] 4 min · 18:15". Departures sooner than the quay's
     min_minutes are left out; cancelled ones are struck through.
     """
     x0, y0, x1, y1 = box
@@ -305,12 +312,11 @@ def draw_departures(
                 if i:
                     draw.text((x, mid), " · ", font=font, fill=BLACK, anchor="lm")
                     x += draw.textlength(" · ", font=font)
-                text = str(minutes_until(dep, now))
+                text = departure_label(dep, now, first=i == 0)
                 width = draw.textlength(text, font=font)
                 draw.text((x, mid), text, font=font, fill=BLACK, anchor="lm")
                 if dep.cancelled:
                     draw.line((x, mid, x + width, mid), fill=BLACK, width=3)
                 x += width
-            draw.text((x, mid), " min", font=font, fill=BLACK, anchor="lm")
             y += row_h
         y += gap

@@ -58,7 +58,7 @@ until MET's `Expires` header and re-requests with `If-Modified-Since`, as their
 The right column shows departures for each quay in `server/quays.toml`, with
 real-time estimates from Entur's Journey Planner API (no key needed): the quay's
 icon and short name, then one row per line with the minutes to that line's next
-2 departures, e.g. `[17] 4 · 12 min`. Departures to different destinations on
+departure and the clock time of the one after, e.g. `[17] 4 min · 18:15`. Departures to different destinations on
 the same line are merged, and cancelled departures are struck through.
 Departures are fetched on every render, so countdowns follow delays. If the
 quays and lines don't fit, the column shrinks its text.
