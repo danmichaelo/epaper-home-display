@@ -1,0 +1,168 @@
+"""HTTP server: serves the current frame and re-renders it on a schedule."""
+
+import asyncio
+import io
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import aiohttp
+from aiohttp import web
+
+from .device import call_action
+from .frame import FRAME_SIZE, frame_etag, frame_to_image, image_to_frame
+from .render import render_dashboard
+from .weather import Weather, fetch_weather
+
+_LOGGER = logging.getLogger(__name__)
+
+
+@dataclass
+class Config:
+    port: int = 8080
+    timezone: str = "Europe/Oslo"
+    render_interval: int = 60  # seconds
+    weather_interval: int = 900  # seconds
+    latitude: float | None = None
+    longitude: float | None = None
+    device_host: str | None = None
+    device_key: str | None = None
+
+
+@dataclass
+class FrameState:
+    frame: bytes = bytes(FRAME_SIZE)
+    etag: str = field(default_factory=lambda: frame_etag(bytes(FRAME_SIZE)))
+
+    def set(self, frame: bytes) -> bool:
+        """Store a frame; returns whether it differs from the current one."""
+        if frame == self.frame:
+            return False
+        self.frame = frame
+        self.etag = frame_etag(frame)
+        return True
+
+
+STATE_KEY = web.AppKey("state", FrameState)
+
+
+async def handle_frame_bin(request: web.Request) -> web.StreamResponse:
+    state = request.app[STATE_KEY]
+    headers = {"ETag": state.etag, "Cache-Control": "no-cache"}
+    if state.etag in request.headers.get("If-None-Match", ""):
+        return web.Response(status=304, headers=headers)
+    return web.Response(body=state.frame, content_type="application/octet-stream", headers=headers)
+
+
+async def handle_frame_png(request: web.Request) -> web.Response:
+    state = request.app[STATE_KEY]
+    buf = io.BytesIO()
+    frame_to_image(state.frame).save(buf, format="PNG")
+    return web.Response(body=buf.getvalue(), content_type="image/png", headers={"Cache-Control": "no-cache"})
+
+
+async def handle_index(_request: web.Request) -> web.Response:
+    html = (
+        "<!doctype html><title>e-paper frame</title>"
+        "<body style='background:#888;margin:2em'>"
+        "<img src='/frame.png' style='border:1px solid #000;max-width:100%'>"
+        "<script>setInterval(()=>{document.images[0].src='/frame.png?'+Date.now()},10000)</script>"
+    )
+    return web.Response(text=html, content_type="text/html")
+
+
+def create_app(state: FrameState | None = None) -> web.Application:
+    app = web.Application()
+    app[STATE_KEY] = state or FrameState()
+    app.router.add_get("/", handle_index)
+    app.router.add_get("/frame.bin", handle_frame_bin)
+    app.router.add_get("/frame.png", handle_frame_png)
+    return app
+
+
+class Renderer:
+    """Re-renders the frame every render_interval and notifies the device on changes."""
+
+    def __init__(
+        self,
+        config: Config,
+        state: FrameState,
+        session: aiohttp.ClientSession,
+        notify: Callable[[], Awaitable[None]] | None,
+    ) -> None:
+        self._config = config
+        self._state = state
+        self._session = session
+        self._notify = notify
+        self._tz = ZoneInfo(config.timezone)
+        self._weather: Weather | None = None
+        self._weather_error: str | None = None
+        self._weather_fetched: float | None = None
+
+    async def _refresh_weather(self) -> None:
+        cfg = self._config
+        if cfg.latitude is None or cfg.longitude is None:
+            return
+        loop = asyncio.get_running_loop()
+        if self._weather_fetched is not None and loop.time() - self._weather_fetched < cfg.weather_interval:
+            return
+        try:
+            self._weather = await fetch_weather(self._session, cfg.latitude, cfg.longitude)
+            self._weather_error = None
+        except Exception as err:  # noqa: BLE001 - keep the last good value on any failure
+            _LOGGER.warning("Weather fetch failed: %s", err)
+            self._weather_error = str(err) or type(err).__name__
+        self._weather_fetched = loop.time()
+
+    async def render_once(self) -> bool:
+        await self._refresh_weather()
+        image = render_dashboard(datetime.now(self._tz), self._weather, self._weather_error)
+        changed = self._state.set(image_to_frame(image))
+        if changed:
+            _LOGGER.info("New frame %s", self._state.etag)
+            if self._notify is not None:
+                try:
+                    await self._notify()
+                except Exception as err:  # noqa: BLE001 - the device also polls, so not fatal
+                    _LOGGER.warning("Could not notify device: %s", err)
+        return changed
+
+    async def run(self) -> None:
+        interval = self._config.render_interval
+        while True:
+            try:
+                await self.render_once()
+            except Exception:
+                _LOGGER.exception("Render failed")
+            # Wake just after the next interval boundary (e.g. the start of a minute).
+            now = datetime.now(self._tz).timestamp()
+            await asyncio.sleep(interval - (now % interval) + 0.5)
+
+
+async def serve(config: Config) -> None:
+    state = FrameState()
+    app = create_app(state)
+
+    notify = None
+    if config.device_host and config.device_key:
+        host, key = config.device_host, config.device_key
+
+        async def notify() -> None:
+            await call_action(host, key, "fetch_now")
+
+    else:
+        _LOGGER.info("No device configured; the device will pick up frames when it polls")
+
+    async with aiohttp.ClientSession() as session:
+        renderer = Renderer(config, state, session, notify)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "0.0.0.0", config.port)
+        await site.start()
+        _LOGGER.info("Serving on http://0.0.0.0:%d (preview: /, frame: /frame.bin)", config.port)
+        try:
+            await renderer.run()
+        finally:
+            await runner.cleanup()

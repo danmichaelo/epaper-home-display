@@ -1,0 +1,148 @@
+# E-paper experiment
+
+A Python server renders an 800×480 dashboard and pushes it over WiFi to a
+**Waveshare e-Paper ESP32 Driver Board** with the **7.5" e-Paper (B) V3**
+(black/white/red), which redraws only the parts that changed (black/white
+partial refresh).
+
+```
+ server/ (Python)                                  ESP32 (ESPHome)
+ ┌──────────────────────────┐                      ┌───────────────────────────┐
+ │ every minute:            │  1. API action       │ epd_7in5b_partial         │
+ │  fetch data (weather)    │  "fetch_now" ──────▶ │                           │
+ │  render (Pillow)         │                      │ 2. GET /frame.bin         │
+ │  frame changed? notify   │ ◀─────────────────── │    (If-None-Match: ETag)  │
+ │                          │  3. 48000 bytes      │ 4. diff with shown frame  │
+ │ GET /frame.bin (+ETag)   │ ───────────────────▶ │ 5. partial refresh of the │
+ │ GET /  (browser preview) │                      │    changed rectangle      │
+ └──────────────────────────┘                      └───────────────────────────┘
+```
+
+The device also polls `/frame.bin` every 60 s (an unchanged frame costs one
+HTTP 304), so it catches up if a `fetch_now` call is missed.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `epaper-experiment.yaml` | Device config: downloads frames from the server |
+| `components/epd_7in5b_partial/` | ESPHome external component: panel driver with partial refresh + frame download |
+| `server/` | Python frame server (render, serve, notify) |
+| `examples/lambda-demo.yaml` | The original draw-on-device demo (clock + polarity check) |
+
+## Setup
+
+Requires [uv](https://docs.astral.sh/uv/). ESPHome is pinned to 2026.11.1 and
+run with `uvx`, so nothing is installed globally.
+
+### 1. Server
+
+```sh
+cd server
+uv sync
+EPAPER_LATITUDE=59.91 EPAPER_LONGITUDE=10.75 uv run epaper-server
+```
+
+Open http://localhost:8080/ to see the current frame. Without
+`EPAPER_DEVICE_HOST`/`EPAPER_DEVICE_KEY` it only serves frames and the device
+picks them up when it polls.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `EPAPER_PORT` | `8080` | HTTP port |
+| `EPAPER_TIMEZONE` | `Europe/Oslo` | Clock time zone |
+| `EPAPER_RENDER_INTERVAL` | `60` | Seconds between renders (aligned to the clock) |
+| `EPAPER_LATITUDE`, `EPAPER_LONGITUDE` | unset | Location for the weather (Open-Meteo, no key). Unset = no weather |
+| `EPAPER_WEATHER_INTERVAL` | `900` | Seconds between weather requests |
+| `EPAPER_DEVICE_HOST` | unset | Device IP or `epaper-experiment.local`, to call `fetch_now` on new frames |
+| `EPAPER_DEVICE_KEY` | unset | The device's `api_encryption_key` |
+| `EPAPER_LOG_LEVEL` | `INFO` | Python log level |
+
+Tests: `uv run pytest`.
+
+### 2. Device
+
+```sh
+cp secrets.example.yaml secrets.yaml   # WiFi, API key, and frame_url
+uvx esphome@2026.11.1 run epaper-experiment.yaml --device epaper-experiment.local
+uvx esphome@2026.11.1 logs epaper-experiment.yaml
+```
+
+Set `frame_url` in `secrets.yaml` to the server's address as the ESP32 sees it,
+e.g. `http://192.168.1.10:8080/frame.bin` (not `localhost`). For a first flash
+over USB, use `--device /dev/cu.<port> --upload_speed 115200`.
+
+Then restart the server with `EPAPER_DEVICE_HOST` and `EPAPER_DEVICE_KEY` set.
+The log should show `New frame ...` every minute, and the device log should show
+`Downloaded frame` followed by `Partial refresh x=... y=...` around the clock.
+
+## Writing your own dashboard
+
+Edit `server/epaper_server/render.py`. It's a plain function that returns a
+Pillow image, so you can iterate in the browser preview without touching the
+device. Tips:
+
+- Draw only in black (`0`) and white (`1`) on a mode `"1"` image, with
+  `draw.fontmode = "1"` so text has no grey edges.
+- Keep content that changes often (the clock) in a compact area: partial
+  refresh time grows with the rectangle that changed.
+- Add data sources like `weather.py`: fetch on their own interval, keep the
+  last good value on errors, and render from cached values.
+
+### Frame format
+
+`/frame.bin` is exactly 48000 bytes: 800×480 at 1 bit per pixel, rows top to
+bottom, most significant bit = leftmost pixel, **bit set = black**. The
+response must include `Content-Length` and should include an `ETag`.
+`server/epaper_server/frame.py` converts Pillow images to this format.
+
+## The display component
+
+`components/epd_7in5b_partial` ports the partial-refresh sequence from
+Waveshare's reference driver (`EPD_7in5b_V2.c`: `Init_Part` +
+`Display_Partial`); ESPHome's own driver for this panel only does full
+refreshes.
+
+- **Full refresh** (first update, every `full_update_every`-th update, or on
+  request): the panel's black/white/red mode with an empty red plane. About
+  20–30 s with flashing, but clears ghosting.
+- **Partial refresh** (other updates): compares the new frame with what the
+  panel shows and refreshes only the bounding rectangle of the changes, using
+  the panel's black/white mode. Unchanged frames are skipped.
+- **Frame download** (`frame_url`): streams the frame straight into the display
+  buffer (no extra RAM), sending the last ETag as `If-None-Match`. A failed
+  download leaves the screen as it was.
+- The panel deep-sleeps between updates. It forgets its image there, so the
+  ESP32 keeps a 48 KB copy of the shown frame and sends it as "old data" for
+  each partial refresh. The **ESP32 must stay awake**: run it on USB power.
+
+```yaml
+display:
+  - platform: epd_7in5b_partial
+    frame_url: http://192.168.1.10:8080/frame.bin  # or use lambda:/pages: instead
+    http_timeout: 10s
+    full_update_every: 20    # 1 full, then 19 partial refreshes
+    partial_updates: true    # false = always full refresh (to compare)
+    busy_timeout: 45s        # max wait for the panel during a refresh
+```
+
+API actions (`api: actions:` in the YAML): `fetch_now` and `full_refresh`. From
+a lambda: `id(epd).request_full_update();`.
+
+Board pins: CLK 13, MOSI 14, CS 15, DC 27, RST 26, BUSY 25.
+
+### Known limitations
+
+- Refreshes and downloads block the ESPHome main loop (up to about 30 s for a
+  full refresh), so the log may warn that the component took a long time.
+- Red is never used.
+- HTTP only (no HTTPS); fine on a home LAN.
+
+## When the 7.5" V2 (black/white) panel arrives
+
+ESPHome's built-in `epaper_spi` component (model `waveshare-7.5in-v2`)
+supports partial refresh on that panel, but it has no `frame_url`. The
+simplest path is to adapt this component for the V2 panel: the frame download,
+diffing and server stay the same, and only the panel sequences change. (Using
+`epaper_spi` with `online_image` would also work, at the cost of a second
+48 KB image buffer and PNG decoding.)

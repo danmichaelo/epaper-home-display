@@ -1,0 +1,69 @@
+# Waveshare e-Paper ESP32 Driver Board + 7.5" e-Paper (B) V3, driven black/white
+# with partial refresh by the local epd_7in5b_partial component.
+#
+# The device shows frames rendered by the server in ./server:
+#  * it polls frame_url every update_interval (cheap: unchanged frames get HTTP 304)
+#  * the server calls the fetch_now API action right after it renders a new frame
+
+esphome:
+  name: epaper-experiment
+  friendly_name: E-paper experiment
+
+esp32:
+  board: esp32dev
+
+external_components:
+  - source:
+      type: local
+      path: components
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  actions:
+    - action: fetch_now
+      then:
+        - component.update: epd
+    - action: full_refresh
+      then:
+        - lambda: id(epd).request_full_update();
+        - component.update: epd
+
+ota:
+  - platform: esphome
+    encryption: {}  # reuses the api encryption key
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+# Pins of the Waveshare e-Paper ESP32 Driver Board.
+spi:
+  clk_pin: GPIO13
+  mosi_pin: GPIO14
+
+display:
+  - platform: epd_7in5b_partial
+    id: epd
+    cs_pin: GPIO15
+    dc_pin: GPIO27
+    reset_pin: GPIO26
+    busy_pin: GPIO25
+    frame_url: !secret frame_url
+    update_interval: 30s
+    full_update_every: 20
+
+button:
+  - platform: template
+    name: "Full refresh"
+    on_press:
+      - lambda: id(epd).request_full_update();
+      - component.update: epd
+  - platform: template
+    name: "Fetch frame now"
+    on_press:
+      - component.update: epd
+  - platform: restart
+    name: "Restart"

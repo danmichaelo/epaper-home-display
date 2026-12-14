@@ -1,0 +1,68 @@
+from datetime import datetime
+
+import aiohttp
+
+from epaper_server.app import Config, FrameState, Renderer, create_app
+from epaper_server.frame import FRAME_SIZE, HEIGHT, WIDTH
+from epaper_server.render import render_dashboard
+from epaper_server.weather import Weather
+
+
+async def test_frame_bin_and_conditional_get(aiohttp_client):
+    state = FrameState()
+    state.set(b"\xff" + bytes(FRAME_SIZE - 1))
+    client = await aiohttp_client(create_app(state))
+
+    resp = await client.get("/frame.bin")
+    assert resp.status == 200
+    assert resp.headers["Content-Length"] == str(FRAME_SIZE)
+    body = await resp.read()
+    assert body == state.frame
+    etag = resp.headers["ETag"]
+
+    resp = await client.get("/frame.bin", headers={"If-None-Match": etag})
+    assert resp.status == 304
+    assert await resp.read() == b""
+
+    state.set(bytes(FRAME_SIZE))
+    resp = await client.get("/frame.bin", headers={"If-None-Match": etag})
+    assert resp.status == 200
+    assert resp.headers["ETag"] != etag
+
+
+async def test_frame_png_preview(aiohttp_client):
+    client = await aiohttp_client(create_app())
+    resp = await client.get("/frame.png")
+    assert resp.status == 200
+    assert (await resp.read()).startswith(b"\x89PNG")
+
+
+def test_render_dashboard_is_pure_black_and_white():
+    image = render_dashboard(datetime(2026, 12, 14, 9, 30), Weather(-3.4, 5.2, "Light snow"))
+    assert image.size == (WIDTH, HEIGHT)
+    assert image.mode == "1"
+    assert len(image.getcolors()) == 2  # black and white, nothing else
+
+
+async def test_renderer_notifies_only_on_change():
+    calls = []
+
+    async def notify():
+        calls.append(1)
+
+    state = FrameState()
+    async with aiohttp.ClientSession() as session:
+        renderer = Renderer(Config(), state, session, notify)
+        assert await renderer.render_once() is True
+        # Same minute, no weather configured: identical frame, no notification.
+        changed_again = await renderer.render_once()
+    assert len(calls) == (2 if changed_again else 1)
+
+
+async def test_failed_notification_is_not_fatal():
+    async def notify():
+        raise ConnectionError("device offline")
+
+    async with aiohttp.ClientSession() as session:
+        renderer = Renderer(Config(), FrameState(), session, notify)
+        assert await renderer.render_once() is True

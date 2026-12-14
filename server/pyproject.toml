@@ -1,0 +1,34 @@
+[project]
+name = "epaper-server"
+version = "0.1.0"
+description = "Renders frames for the e-paper display and serves them to the ESP32"
+requires-python = ">=3.12"
+dependencies = [
+    "aiohttp>=3.10",
+    "aioesphomeapi>=46,<47",
+    "pillow>=11",
+]
+
+[project.scripts]
+epaper-server = "epaper_server.__main__:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-aiohttp>=1.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Only resolve for platforms we run on (avoids conflicts on unused ones).
+environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 120
