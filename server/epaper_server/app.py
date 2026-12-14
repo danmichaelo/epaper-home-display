@@ -13,6 +13,7 @@ from aiohttp import web
 
 from .device import call_action
 from .frame import FRAME_SIZE, frame_etag, frame_to_image, image_to_frame
+from .nowcast import Nowcast, NowcastClient
 from .render import render_dashboard
 from .weather import Weather, fetch_weather
 
@@ -29,6 +30,8 @@ class Config:
     longitude: float | None = None
     device_host: str | None = None
     device_key: str | None = None
+    # MET Norway requires a User-Agent identifying the app and a way to contact you.
+    met_user_agent: str = "epaper-experiment/0.1"
 
 
 @dataclass
@@ -100,6 +103,10 @@ class Renderer:
         self._weather: Weather | None = None
         self._weather_error: str | None = None
         self._weather_fetched: float | None = None
+        self._nowcast_client: NowcastClient | None = None
+        if config.latitude is not None and config.longitude is not None:
+            self._nowcast_client = NowcastClient(session, config.latitude, config.longitude, config.met_user_agent)
+        self._nowcast_error: str | None = None
 
     async def _refresh_weather(self) -> None:
         cfg = self._config
@@ -116,9 +123,24 @@ class Renderer:
             self._weather_error = str(err) or type(err).__name__
         self._weather_fetched = loop.time()
 
+    async def _refresh_nowcast(self) -> Nowcast | None:
+        if self._nowcast_client is None:
+            return None
+        try:
+            nowcast = await self._nowcast_client.get()  # cached until MET's Expires
+            self._nowcast_error = None
+            return nowcast
+        except Exception as err:  # noqa: BLE001 - keep showing the last good nowcast
+            _LOGGER.warning("Nowcast fetch failed: %s", err)
+            self._nowcast_error = str(err) or type(err).__name__
+            return self._nowcast_client.cached
+
     async def render_once(self) -> bool:
         await self._refresh_weather()
-        image = render_dashboard(datetime.now(self._tz), self._weather, self._weather_error)
+        nowcast = await self._refresh_nowcast()
+        image = render_dashboard(
+            datetime.now(self._tz), self._weather, self._weather_error, nowcast, self._nowcast_error
+        )
         changed = self._state.set(image_to_frame(image))
         if changed:
             _LOGGER.info("New frame %s", self._state.etag)

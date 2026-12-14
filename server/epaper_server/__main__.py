@@ -1,8 +1,14 @@
-"""Entry point: configuration comes from environment variables (see README)."""
+"""Entry point: configuration comes from environment variables (see README).
+
+A .env file in the current directory (or a parent) is loaded first; variables
+already set in the environment take precedence over it.
+"""
 
 import asyncio
 import logging
 import os
+
+from dotenv import find_dotenv, load_dotenv
 
 from .app import Config, serve
 
@@ -22,10 +28,12 @@ def config_from_env() -> Config:
         longitude=_optional_float("EPAPER_LONGITUDE"),
         device_host=os.environ.get("EPAPER_DEVICE_HOST") or None,
         device_key=os.environ.get("EPAPER_DEVICE_KEY") or None,
+        met_user_agent=os.environ.get("EPAPER_MET_USER_AGENT") or Config.met_user_agent,
     )
 
 
 def main() -> None:
+    load_dotenv(find_dotenv(usecwd=True))
     logging.basicConfig(
         level=os.environ.get("EPAPER_LOG_LEVEL", "INFO"),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",

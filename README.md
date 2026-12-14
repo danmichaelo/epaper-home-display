@@ -39,9 +39,21 @@ run with `uvx`, so nothing is installed globally.
 
 ```sh
 cd server
+cp .env.example .env   # then edit: location, MET User-Agent, device key
 uv sync
-EPAPER_LATITUDE=59.91 EPAPER_LONGITUDE=10.75 uv run epaper-server
+uv run epaper-server
 ```
+
+Settings are environment variables, read from `server/.env` (git-ignored) at
+startup. Variables set in the shell override the file, e.g.
+`EPAPER_LOG_LEVEL=DEBUG uv run epaper-server`.
+
+The dashboard shows a clock, the current weather (Open-Meteo) and a bar chart of
+precipitation for the next 90 minutes from MET Norway's radar nowcast, the same
+data as yr.no's "next 90 minutes" graph. The nowcast only covers the Nordic area;
+elsewhere the graph says "Radar data unavailable". The client caches responses
+until MET's `Expires` header and re-requests with `If-Modified-Since`, as their
+[terms](https://api.met.no/doc/TermsOfService) require.
 
 Open http://localhost:8080/ to see the current frame. Without
 `EPAPER_DEVICE_HOST`/`EPAPER_DEVICE_KEY` it only serves frames and the device
@@ -52,8 +64,9 @@ picks them up when it polls.
 | `EPAPER_PORT` | `8080` | HTTP port |
 | `EPAPER_TIMEZONE` | `Europe/Oslo` | Clock time zone |
 | `EPAPER_RENDER_INTERVAL` | `60` | Seconds between renders (aligned to the clock) |
-| `EPAPER_LATITUDE`, `EPAPER_LONGITUDE` | unset | Location for the weather (Open-Meteo, no key). Unset = no weather |
+| `EPAPER_LATITUDE`, `EPAPER_LONGITUDE` | unset | Location for the weather (Open-Meteo) and the precipitation graph (MET Norway). Unset = neither |
 | `EPAPER_WEATHER_INTERVAL` | `900` | Seconds between weather requests |
+| `EPAPER_MET_USER_AGENT` | `epaper-experiment/0.1` | User-Agent for MET Norway. Their terms require contact info, e.g. `epaper-experiment/0.1 you@example.com` |
 | `EPAPER_DEVICE_HOST` | unset | Device IP or `epaper-experiment.local`, to call `fetch_now` on new frames |
 | `EPAPER_DEVICE_KEY` | unset | The device's `api_encryption_key` |
 | `EPAPER_LOG_LEVEL` | `INFO` | Python log level |
@@ -86,8 +99,9 @@ device. Tips:
   `draw.fontmode = "1"` so text has no grey edges.
 - Keep content that changes often (the clock) in a compact area: partial
   refresh time grows with the rectangle that changed.
-- Add data sources like `weather.py`: fetch on their own interval, keep the
-  last good value on errors, and render from cached values.
+- Add data sources like `weather.py` and `nowcast.py`: fetch on their own
+  interval (or honour the API's cache headers), keep the last good value on
+  errors, and render from cached values.
 
 ### Frame format
 
