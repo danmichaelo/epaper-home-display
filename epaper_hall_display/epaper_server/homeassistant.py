@@ -53,7 +53,7 @@ class HomeAssistant:
                 delay = min(delay * 2, max_delay)
 
     async def call_action(self, action: str) -> None:
-        """Run an action like "esphome.epaper_experiment_fetch_now"."""
+        """Run an action like "esphome.epaper_hall_display_fetch_now"."""
         match = ACTION_RE.match(action)
         if match is None:
             raise ValueError(f'action must look like "domain.name", not {action!r}')

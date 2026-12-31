@@ -13,7 +13,7 @@ a new image every 30 seconds, so it catches up if it misses one.
    like `http://192.168.1.10:8080/frame.bin`.
 2. Add the display to Home Assistant's ESPHome integration, if it isn't
    already. Then check under **Developer tools** > **Actions** that the action
-   `esphome.epaper_experiment_fetch_now` exists. The name comes from the
+   `esphome.epaper_hall_display_fetch_now` exists. The name comes from the
    device's `name` in ESPHome; if you renamed the device, use its name in the
    **Fetch action** option.
 3. Add your stops under **Quays** in the app's **Configuration** tab, and
@@ -34,7 +34,7 @@ Norway and Open-Meteo, rounded to about 10 metres.
 ### Fetch action
 
 The action to run after each new image, like
-`esphome.epaper_experiment_fetch_now`. Leave it empty to let the display pick
+`esphome.epaper_hall_display_fetch_now`. Leave it empty to let the display pick
 up new images when it checks, up to 30 seconds later.
 
 ### Rotation

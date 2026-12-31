@@ -7,8 +7,8 @@
 #    through Home Assistant's ESPHome integration
 
 esphome:
-  name: epaper-experiment
-  friendly_name: E-paper experiment
+  name: epaper-hall-display
+  friendly_name: E-paper hall display
 
 esp32:
   board: esp32dev

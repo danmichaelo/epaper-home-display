@@ -21,7 +21,7 @@ ports:
   8080/tcp: 8080
 watchdog: "http://[HOST]:[PORT:8080]/healthz"
 options:
-  fetch_action: "esphome.epaper_experiment_fetch_now"
+  fetch_action: "esphome.epaper_hall_display_fetch_now"
   rotation: 270
   show_credits: false
   quays: []

@@ -99,7 +99,7 @@ file there is no departures panel.
 | `EPAPER_PORT` | `8080` | HTTP port |
 | `EPAPER_RENDER_INTERVAL` | `60` | Seconds between renders (aligned to the clock) |
 | `EPAPER_HA_URL`, `EPAPER_HA_TOKEN` | unset | Home Assistant's URL and a long-lived access token, for the home location and the fetch action |
-| `EPAPER_FETCH_ACTION` | unset | Action to run through Home Assistant after a new frame, like `esphome.epaper_experiment_fetch_now`. Unset = the device polls |
+| `EPAPER_FETCH_ACTION` | unset | Action to run through Home Assistant after a new frame, like `esphome.epaper_hall_display_fetch_now`. Unset = the device polls |
 | `EPAPER_LATITUDE`, `EPAPER_LONGITUDE` | unset | Location for the weather (Open-Meteo) and the precipitation graph (MET Norway). Unset = Home Assistant's home location, or no weather without Home Assistant |
 | `EPAPER_TIMEZONE` | `Europe/Oslo` | Clock time zone, unless it comes from Home Assistant with the location |
 | `EPAPER_WEATHER_INTERVAL` | `900` | Seconds between weather requests |
@@ -119,7 +119,7 @@ options from `/data/options.json`, as written by the Supervisor.
 ```sh
 cd esphome
 cp secrets.example.yaml secrets.yaml   # WiFi, API key, and frame_url
-uvx esphome@2026.11.1 run epaper-hall-display.yaml --device epaper-experiment.local
+uvx esphome@2026.11.1 run epaper-hall-display.yaml --device epaper-hall-display.local
 uvx esphome@2026.11.1 logs epaper-hall-display.yaml
 ```
 
@@ -127,6 +127,12 @@ Set `frame_url` in `secrets.yaml` to the app's address as the ESP32 sees it:
 Home Assistant's IP address and port 8080, e.g.
 `http://192.168.1.10:8080/frame.bin`. For a first flash over USB, use
 `--device /dev/cu.<port> --upload_speed 115200`.
+
+To rename the device, change `name:` under `esphome:` and upload over the air
+to the old address, e.g. `--device <IP address>`, since nothing answers to the
+new name yet. Its fetch action in Home Assistant is named after it,
+`esphome.<name>_fetch_now` with `-` as `_`, so update the app's
+`fetch_action` too.
 
 Then add the device to Home Assistant's ESPHome integration, so the app can
 run its `fetch_now` action. The app log should show `New frame ...` every

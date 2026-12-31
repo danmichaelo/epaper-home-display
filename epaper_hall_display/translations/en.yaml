@@ -3,7 +3,7 @@ configuration:
     name: "Fetch action"
     description: >-
       The ESPHome action that tells the display to fetch a new frame right away,
-      like esphome.epaper_experiment_fetch_now. Leave empty to let the display
+      like esphome.epaper_hall_display_fetch_now. Leave empty to let the display
       pick up frames when it polls.
   rotation:
     name: "Rotation"

@@ -3,7 +3,7 @@ configuration:
     name: "Hente-handling"
     description: >-
       ESPHome-handlingen som ber skjermen hente et nytt bilde med en gang, for
-      eksempel esphome.epaper_experiment_fetch_now. La feltet stå tomt for å la
+      eksempel esphome.epaper_hall_display_fetch_now. La feltet stå tomt for å la
       skjermen hente bilder når den spør av seg selv.
   rotation:
     name: "Rotasjon"
