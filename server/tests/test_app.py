@@ -1,9 +1,12 @@
+import io
 from datetime import datetime
 
 import aiohttp
+import pytest
+from PIL import Image
 
 from epaper_server.app import Config, FrameState, Renderer, create_app
-from epaper_server.frame import FRAME_SIZE, HEIGHT, WIDTH
+from epaper_server.frame import FRAME_SIZE, HEIGHT, WIDTH, image_to_frame, to_panel
 from epaper_server.render import render_dashboard
 from epaper_server.weather import Weather
 
@@ -37,9 +40,17 @@ async def test_frame_png_preview(aiohttp_client):
     assert (await resp.read()).startswith(b"\x89PNG")
 
 
+async def test_frame_png_preview_is_upright(aiohttp_client):
+    state = FrameState(rotation=90)
+    state.set(image_to_frame(to_panel(Image.new("1", (HEIGHT, WIDTH), 1), 90)))
+    client = await aiohttp_client(create_app(state))
+    preview = Image.open(io.BytesIO(await (await client.get("/frame.png")).read()))
+    assert preview.size == (HEIGHT, WIDTH)
+
+
 def test_render_dashboard_is_pure_black_and_white():
-    image = render_dashboard(datetime(2026, 12, 14, 9, 30), Weather(-3.4, 5.2, "Light snow"))
-    assert image.size == (WIDTH, HEIGHT)
+    image = render_dashboard(datetime(2026, 12, 14, 9, 30), Weather(-3.4, 5.2, "Lett snø"))
+    assert image.size == (HEIGHT, WIDTH)  # portrait; rotated to the panel when encoded
     assert image.mode == "1"
     assert len(image.getcolors()) == 2  # black and white, nothing else
 
@@ -90,3 +101,16 @@ def test_credits_line_can_be_hidden():
     with_credits = render_dashboard(now, None, show_credits=True)
     without = render_dashboard(now, None, show_credits=False)
     assert with_credits.tobytes() != without.tobytes()
+
+
+def test_rotation_setting(monkeypatch):
+    from epaper_server.__main__ import config_from_env
+
+    monkeypatch.delenv("EPAPER_ROTATION", raising=False)
+    monkeypatch.setenv("EPAPER_QUAYS_FILE", "/nonexistent/quays.toml")
+    assert config_from_env().rotation == 90
+    monkeypatch.setenv("EPAPER_ROTATION", "270")
+    assert config_from_env().rotation == 270
+    monkeypatch.setenv("EPAPER_ROTATION", "180")
+    with pytest.raises(ValueError, match="EPAPER_ROTATION"):
+        config_from_env()

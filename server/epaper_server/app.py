@@ -13,7 +13,7 @@ from aiohttp import web
 
 from .departures import QuayDepartures, QuaySpec, fetch_departures
 from .device import call_action
-from .frame import FRAME_SIZE, frame_etag, frame_to_image, image_to_frame
+from .frame import FRAME_SIZE, frame_etag, frame_to_image, from_panel, image_to_frame, to_panel
 from .nowcast import Nowcast, NowcastClient
 from .render import render_dashboard
 from .weather import Weather, fetch_weather
@@ -40,10 +40,13 @@ class Config:
     # Credit MET Norway and Entur on the display. Their licences require it when
     # the display is shared or public; a private one at home can turn it off.
     show_credits: bool = True
+    # How far the panel is turned clockwise from landscape: 90 or 270 degrees.
+    rotation: int = 90
 
 
 @dataclass
 class FrameState:
+    rotation: int = Config.rotation  # for the upright preview
     frame: bytes = bytes(FRAME_SIZE)
     etag: str = field(default_factory=lambda: frame_etag(bytes(FRAME_SIZE)))
 
@@ -70,7 +73,7 @@ async def handle_frame_bin(request: web.Request) -> web.StreamResponse:
 async def handle_frame_png(request: web.Request) -> web.Response:
     state = request.app[STATE_KEY]
     buf = io.BytesIO()
-    frame_to_image(state.frame).save(buf, format="PNG")
+    from_panel(frame_to_image(state.frame), state.rotation).save(buf, format="PNG")
     return web.Response(body=buf.getvalue(), content_type="image/png", headers={"Cache-Control": "no-cache"})
 
 
@@ -175,7 +178,7 @@ class Renderer:
             self._departures_error,
             self._config.show_credits,
         )
-        changed = self._state.set(image_to_frame(image))
+        changed = self._state.set(image_to_frame(to_panel(image, self._config.rotation)))
         if changed:
             _LOGGER.info("New frame %s", self._state.etag)
             if self._notify is not None:
@@ -198,7 +201,7 @@ class Renderer:
 
 
 async def serve(config: Config) -> None:
-    state = FrameState()
+    state = FrameState(rotation=config.rotation)
     app = create_app(state)
 
     notify = None

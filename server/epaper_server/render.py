@@ -22,11 +22,12 @@ SCALE_STEPS_MM_H = (1, 2, 5, 10, 20, 50)
 
 DEPARTURES_PER_LINE = 2
 
-# Layout: clock, weather and rain graph in a left column; departures on the right.
-LEFT_X1 = 300
-DIVIDER_X = 316
-RIGHT_X0 = 336
-MARGIN = 10
+# The layout is portrait: the panel is mounted turned 90 degrees, and the
+# server rotates the image to the panel's 800x480 before encoding the frame.
+PORTRAIT_WIDTH, PORTRAIT_HEIGHT = HEIGHT, WIDTH
+MARGIN = 20
+HEADER_Y1 = 96  # clock and weather above this line
+GRAPH_Y0 = 650  # rain graph below this line
 
 
 # Inter (SIL Open Font License, see fonts/Inter-LICENSE.txt). Pillow's built-in
@@ -49,27 +50,37 @@ def render_dashboard(
     departures_error: str | None = None,
     show_credits: bool = True,
 ) -> Image.Image:
-    image = Image.new("1", (WIDTH, HEIGHT), WHITE)
+    """The dashboard, upright in portrait (480x800)."""
+    width, height = PORTRAIT_WIDTH, PORTRAIT_HEIGHT
+    image = Image.new("1", (width, height), WHITE)
     draw = ImageDraw.Draw(image)
     draw.fontmode = "1"  # no anti-aliasing: grey edge pixels would turn into noise
 
-    # Left column: clock, weather, rain graph.
-    draw.text((24, 12), now.strftime("%H:%M"), font=_font(72), fill=BLACK)
+    # Header: clock on the left, temperature and conditions on the right.
+    draw.text((MARGIN, 10), now.strftime("%H:%M"), font=_font(56), fill=BLACK)
+    right = width - MARGIN
+    clock_x1 = MARGIN + draw.textlength("00:00", font=_font(56)) + 16
     if weather is not None:
-        draw.text((24, 112), f"{weather.temperature_c:.0f}°C", font=_font(64), fill=BLACK)
-        draw.text((27, 181), _fit(draw, weather.description, _font(22), LEFT_X1 - 27), font=_font(22), fill=BLACK)
-        draw.text((27, 209), f"Wind {weather.wind_ms:.0f} m/s", font=_font(22), fill=BLACK)
+        draw.text((right, 16), f"{weather.temperature_c:.0f}°C", font=_font(44), fill=BLACK, anchor="ra")
+        details = f"{weather.description} · {weather.wind_ms:.0f} m/s"
+        draw.text(
+            (right, 66), _fit(draw, details, _font(18), right - clock_x1), font=_font(18), fill=BLACK, anchor="ra"
+        )
     else:
-        draw.text((24, 130), "Weather unavailable", font=_font(24), fill=BLACK)
+        draw.text((right, 22), "Mangler værdata", font=_font(20), fill=BLACK, anchor="ra")
         if weather_error:
-            draw.text((24, 165), _fit(draw, weather_error, _font(16), LEFT_X1 - 24), font=_font(16), fill=BLACK)
-    draw_precipitation(draw, (14, 262, LEFT_X1, HEIGHT - MARGIN), now, nowcast, nowcast_error, show_credits)
+            error = _fit(draw, weather_error, _font(16), right - clock_x1)
+            draw.text((right, 52), error, font=_font(16), fill=BLACK, anchor="ra")
+    draw.line((MARGIN - 4, HEADER_Y1, right + 4, HEADER_Y1), fill=BLACK, width=2)
 
-    # Right column: departures. They change every minute like the clock, so
-    # the per-minute partial refresh spans both columns.
-    draw.line((DIVIDER_X, 20, DIVIDER_X, HEIGHT - 20), fill=BLACK, width=2)
+    # Departures fill the middle. They change every minute like the clock, so
+    # the per-minute partial refresh spans most of the panel either way.
     if departures is not None:
-        draw_departures(draw, (RIGHT_X0, MARGIN, WIDTH - 16, HEIGHT - MARGIN), now, departures, departures_error)
+        box = (MARGIN, HEADER_Y1 + 12, width - 16, GRAPH_Y0 - 10)
+        draw_departures(draw, box, now, departures, departures_error, max_scale=1.25)
+
+    draw.line((MARGIN - 4, GRAPH_Y0, right + 4, GRAPH_Y0), fill=BLACK, width=2)
+    draw_precipitation(draw, (12, GRAPH_Y0 + 10, right, height - 8), now, nowcast, nowcast_error, show_credits)
 
     return image
 
@@ -123,9 +134,9 @@ def draw_precipitation(
 
     known = [r for r in slots if r is not None]
     if nowcast is None:
-        message("No data" + (f": {error[:30]}" if error else ""))
+        message("Ingen data" + (f": {error[:30]}" if error else ""))
     elif not nowcast.radar_ok or not known:
-        message("Radar data unavailable")
+        message("Mangler radar-data")
     else:
         top = _scale_max(known)
         height = py1 - py0
@@ -141,7 +152,7 @@ def draw_precipitation(
             draw.text((px0 - 6, y), label, font=small, fill=BLACK, anchor="rm")
         draw.line((px0, py1, px1, py1), fill=BLACK, width=2)
         # The unit, just above the top grid line at the right.
-        draw.text((px1, round(y_for(top)) - 3), "mm/h", font=_font(16), fill=BLACK, anchor="rb")
+        draw.text((px1, round(y_for(top)) - 3), "mm/t", font=_font(16), fill=BLACK, anchor="rb")
 
         # Bars.
         for i, rate in enumerate(slots):
@@ -153,15 +164,13 @@ def draw_precipitation(
             draw.rectangle((bx0, by, bx1, py1), fill=BLACK)
 
         if max(known) == 0:
-            draw.text(
-                ((px0 + px1) / 2, (py0 + py1) / 2), "No precipitation", font=message_font, fill=BLACK, anchor="mm"
-            )
+            draw.text(((px0 + px1) / 2, (py0 + py1) / 2), "Null nedbør", font=message_font, fill=BLACK, anchor="mm")
 
     # X labels.
     if narrow:
-        labels = ((0, "now"), (45, "+45"), (90, "+90"))
+        labels = ((0, "nå"), (45, "+45"), (90, "+90"))
     else:
-        labels = ((0, "now"), (30, "+30"), (60, "+60"), (90, "+90 min"))
+        labels = ((0, "nå"), (30, "+30"), (60, "+60"), (90, "+90 min"))
     for minutes, label in labels:
         x = px0 + minutes / GRAPH_STEP_MINUTES * slot_w
         draw.line((x, py1, x, py1 + 5), fill=BLACK)
@@ -254,16 +263,18 @@ def draw_departures(
     now: datetime,
     quays: tuple[QuayDepartures, ...],
     error: str | None = None,
+    max_scale: float = 1.0,
 ) -> None:
     """Per quay: its mode icon and short name, then one row per line.
 
     Each row is a line-number badge, the minutes to that line's next
     departure and the time of the one after, e.g. "[17] 4 min · 18:15". Departures sooner than the quay's
-    min_minutes are left out; cancelled ones are struck through.
+    min_minutes are left out; cancelled ones are struck through. Text is
+    scaled to fill the box's height, up to max_scale times the base size.
     """
     x0, y0, x1, y1 = box
     if not quays:
-        draw.text((x0, y0), "Departures unavailable", font=_font(26), fill=BLACK)
+        draw.text((x0, y0), "Mangler data for avganger", font=_font(26), fill=BLACK)
         if error:
             draw.text((x0, y0 + 40), _fit(draw, error, _font(18), x1 - x0), font=_font(18), fill=BLACK)
         return
@@ -271,10 +282,10 @@ def draw_departures(
     lines = [q.by_line(now, DEPARTURES_PER_LINE) for q in quays]
     rows = sum(max(1, len(by_line)) for by_line in lines)
 
-    # Base sizes; shrink everything if the quays and lines don't fit.
+    # Base sizes, scaled to the box: down if the quays and lines don't fit.
     name_h, row_h, gap = 32, 44, 9
     needed = len(quays) * name_h + rows * row_h + (len(quays) - 1) * gap
-    scale = min(1.0, (y1 - y0) / needed)
+    scale = min(max_scale, (y1 - y0) / needed)
     name_h, row_h, gap = round(name_h * scale), round(row_h * scale), round(gap * scale)
     name_font = _font(round(25 * scale))
     font = _font(round(36 * scale))
@@ -297,7 +308,7 @@ def draw_departures(
         y += name_h
 
         if not by_line:
-            draw.text((x0, y + row_h / 2), "No departures", font=name_font, fill=BLACK, anchor="lm")
+            draw.text((x0, y + row_h / 2), "Ingen avganger", font=name_font, fill=BLACK, anchor="lm")
             y += row_h
         for line, departures in by_line:
             mid = y + row_h / 2

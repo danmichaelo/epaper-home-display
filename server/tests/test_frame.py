@@ -1,6 +1,16 @@
+import pytest
 from PIL import Image
 
-from epaper_server.frame import FRAME_SIZE, HEIGHT, WIDTH, frame_etag, frame_to_image, image_to_frame
+from epaper_server.frame import (
+    FRAME_SIZE,
+    HEIGHT,
+    WIDTH,
+    frame_etag,
+    frame_to_image,
+    from_panel,
+    image_to_frame,
+    to_panel,
+)
 
 
 def test_white_image_is_all_zero_bits():
@@ -45,3 +55,26 @@ def test_etag_is_quoted_and_content_based():
     b = frame_etag(b"\x01" + bytes(FRAME_SIZE - 1))
     assert a.startswith('"') and a.endswith('"')
     assert a != b
+
+
+@pytest.mark.parametrize(
+    ("rotation", "panel_xy"),
+    [
+        # Panel turned clockwise: its bottom-left corner is now the top left.
+        (90, (0, HEIGHT - 1)),
+        # Panel turned counter-clockwise: its top-right corner is now the top left.
+        (270, (WIDTH - 1, 0)),
+    ],
+)
+def test_to_panel_puts_the_portrait_top_left_where_it_ends_up(rotation, panel_xy):
+    portrait = Image.new("1", (HEIGHT, WIDTH), 1)
+    portrait.putpixel((0, 0), 0)
+    panel = to_panel(portrait, rotation)
+    assert panel.size == (WIDTH, HEIGHT)
+    assert panel.getpixel(panel_xy) == 0
+    assert from_panel(panel, rotation).tobytes() == portrait.tobytes()
+
+
+def test_to_panel_rejects_other_rotations():
+    with pytest.raises(ValueError, match="rotation"):
+        to_panel(Image.new("1", (HEIGHT, WIDTH), 1), 180)

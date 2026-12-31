@@ -35,6 +35,28 @@ def frame_to_image(frame: bytes) -> Image.Image:
     return Image.frombytes("1", (WIDTH, HEIGHT), frame.translate(_INVERT))
 
 
+# How far the panel is turned clockwise from landscape, in degrees.
+ROTATIONS = (90, 270)
+
+
+def to_panel(image: Image.Image, rotation: int) -> Image.Image:
+    """Rotate an upright portrait image to the panel's landscape orientation.
+
+    With the panel turned clockwise, the image must turn the other way.
+    Pillow's rotate() turns counter-clockwise for positive angles.
+    """
+    if rotation not in ROTATIONS:
+        raise ValueError(f"rotation must be one of {ROTATIONS}, not {rotation}")
+    return image.rotate(rotation, expand=True)
+
+
+def from_panel(image: Image.Image, rotation: int) -> Image.Image:
+    """Inverse of to_panel: the panel's image as it looks on the turned panel."""
+    if rotation not in ROTATIONS:
+        raise ValueError(f"rotation must be one of {ROTATIONS}, not {rotation}")
+    return image.rotate(-rotation, expand=True)
+
+
 def frame_etag(frame: bytes) -> str:
     """A strong HTTP ETag (quoted) for a frame."""
     return '"' + hashlib.sha256(frame).hexdigest()[:20] + '"'

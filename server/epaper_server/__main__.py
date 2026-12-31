@@ -31,6 +31,15 @@ def _bool(name: str, default: bool) -> bool:
     raise ValueError(f"{name} must be true or false, not {value!r}")
 
 
+def _rotation() -> int:
+    value = os.environ.get("EPAPER_ROTATION", "").strip()
+    if not value:
+        return Config.rotation
+    if value not in ("90", "270"):
+        raise ValueError(f"EPAPER_ROTATION must be 90 or 270, not {value!r}")
+    return int(value)
+
+
 def _quays_from_file() -> tuple[QuaySpec, ...]:
     path = Path(os.environ.get("EPAPER_QUAYS_FILE") or "quays.toml")
     if not path.exists():
@@ -53,6 +62,7 @@ def config_from_env() -> Config:
         quays=_quays_from_file(),
         entur_client_name=os.environ.get("EPAPER_ENTUR_CLIENT_NAME") or Config.entur_client_name,
         show_credits=_bool("EPAPER_SHOW_CREDITS", Config.show_credits),
+        rotation=_rotation(),
     )
 
 

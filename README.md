@@ -1,9 +1,10 @@
 # E-paper experiment
 
-A Python server renders an 800×480 dashboard and pushes it over WiFi to a
+A Python server renders a portrait 480×800 dashboard and pushes it over WiFi to a
 **Waveshare e-Paper ESP32 Driver Board** with the **7.5" e-Paper (B) V3**
 (black/white/red), which redraws only the parts that changed (black/white
-partial refresh).
+partial refresh). The panel is mounted turned 90°, so the server rotates each
+frame to the panel's 800×480.
 
 ```
  server/ (Python)                                  ESP32 (ESPHome)
@@ -48,20 +49,20 @@ Settings are environment variables, read from `server/.env` (git-ignored) at
 startup. Variables set in the shell override the file, e.g.
 `EPAPER_LOG_LEVEL=DEBUG uv run epaper-server`.
 
-The left column shows a clock, the current weather (Open-Meteo) and a bar chart of
-precipitation for the next 90 minutes from MET Norway's radar nowcast, the same
+The top line shows a clock and the current weather (Open-Meteo). At the bottom is
+a bar chart of precipitation for the next 90 minutes from MET Norway's radar nowcast, the same
 data as yr.no's "next 90 minutes" graph. The nowcast only covers the Nordic area;
 elsewhere the graph says "Radar data unavailable". The client caches responses
 until MET's `Expires` header and re-requests with `If-Modified-Since`, as their
 [terms](https://api.met.no/doc/TermsOfService) require.
 
-The right column shows departures for each quay in `server/quays.toml`, with
+The middle shows departures for each quay in `server/quays.toml`, with
 real-time estimates from Entur's Journey Planner API (no key needed): the quay's
 icon and short name, then one row per line with the minutes to that line's next
 departure and the clock time of the one after, e.g. `[17] 4 min · 18:15`. Departures to different destinations on
 the same line are merged, and cancelled departures are struck through.
 Departures are fetched on every render, so countdowns follow delays. If the
-quays and lines don't fit, the column shrinks its text.
+quays and lines don't fit, the text shrinks; with few lines it grows a little.
 
 ```sh
 cp quays.example.toml quays.toml   # in server/; quays.toml is git-ignored
@@ -91,6 +92,7 @@ picks them up when it polls.
 | `EPAPER_RENDER_INTERVAL` | `60` | Seconds between renders (aligned to the clock) |
 | `EPAPER_LATITUDE`, `EPAPER_LONGITUDE` | unset | Location for the weather (Open-Meteo) and the precipitation graph (MET Norway). Unset = neither |
 | `EPAPER_WEATHER_INTERVAL` | `900` | Seconds between weather requests |
+| `EPAPER_ROTATION` | `90` | How far the panel is turned clockwise from landscape: `90` or `270`. If the dashboard is upside down, switch to the other |
 | `EPAPER_SHOW_CREDITS` | `true` | Credit MET Norway and Entur under the rain graph. Their licences (CC BY 4.0, NLOD) require credit when the display is shared or public; `false` for a private display |
 | `EPAPER_QUAYS_FILE` | `quays.toml` | Quays to show departures for (see below). Missing file = no departures panel |
 | `EPAPER_ENTUR_CLIENT_NAME` | `private-epaper_experiment` | `ET-Client-Name` header Entur requires, `<company>-<application>` |
@@ -127,8 +129,10 @@ device. Tips:
   `draw.fontmode = "1"` so text has no grey edges.
 - Text uses the bundled Inter font (`epaper_server/fonts/`, SIL Open Font
   License). Pillow's built-in font only covers ASCII, so it can't draw æøå.
-- Countdowns and the clock both change every minute, and they sit in
-  different columns, so the per-minute partial refresh spans most of the panel.
+- `render_dashboard` draws upright in portrait; `app.py` rotates the image
+  with `frame.to_panel` before encoding, and `/frame.png` rotates it back.
+- Countdowns and the clock both change every minute, and they sit far apart,
+  so the per-minute partial refresh spans most of the panel.
 - Keep content that changes often (the clock) in a compact area: partial
   refresh time grows with the rectangle that changed.
 - Add data sources like `weather.py` and `nowcast.py`: fetch on their own
