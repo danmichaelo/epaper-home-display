@@ -5,9 +5,10 @@ import pytest
 from epaper_server.departures import QuaySpec
 from epaper_server.options import config_from_options
 
+# As the Supervisor writes them: list(...) options are strings.
 OPTIONS = {
     "fetch_action": "esphome.epaper_experiment_fetch_now",
-    "rotation": 270,
+    "rotation": "270",
     "show_credits": False,
     "quays": [
         {"id": "NSR:Quay:104050", "name": "Lakkegata", "min_minutes": 3},
@@ -41,7 +42,7 @@ def test_config_from_options(tmp_path):
 
 def test_optional_options_left_out(tmp_path):
     # The Supervisor leaves unset optional options out of options.json.
-    config = config_from_options(_write(tmp_path, {"rotation": 90, "show_credits": True, "quays": []}), {})
+    config = config_from_options(_write(tmp_path, {"rotation": "90", "show_credits": True, "quays": []}), {})
     assert config.fetch_action is None
     assert config.quays == ()
     assert config.met_user_agent.startswith("epaper")
@@ -51,7 +52,7 @@ def test_optional_options_left_out(tmp_path):
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"rotation": 180}, "rotation"),
+        ({"rotation": "180"}, "rotation"),
         ({"fetch_action": "fetch_now"}, "fetch_action"),
         ({"quays": [{"id": "104050", "name": "X"}]}, "quays: quay #1: id"),
     ],
@@ -59,3 +60,7 @@ def test_optional_options_left_out(tmp_path):
 def test_invalid_options(tmp_path, change, message):
     with pytest.raises(ValueError, match=message):
         config_from_options(_write(tmp_path, OPTIONS | change), {})
+
+
+def test_rotation_as_a_number_works_too(tmp_path):
+    assert config_from_options(_write(tmp_path, OPTIONS | {"rotation": 90}), {}).rotation == 90

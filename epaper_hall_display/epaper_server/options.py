@@ -20,8 +20,9 @@ INGRESS_PORT = 8099  # ingress_port in config.yaml
 
 def config_from_options(path: Path, env: Mapping[str, str]) -> Config:
     options = json.loads(path.read_text())
-    rotation = options.get("rotation", Config.rotation)
-    if rotation not in (90, 270):
+    # The schema's list(90|270) makes the Supervisor write a string, like "270".
+    rotation = str(options.get("rotation", Config.rotation))
+    if rotation not in ("90", "270"):
         raise ValueError(f"{path}: rotation must be 90 or 270, not {rotation!r}")
     fetch_action = options.get("fetch_action") or None
     if fetch_action is not None and not ACTION_RE.match(fetch_action):
@@ -33,7 +34,7 @@ def config_from_options(path: Path, env: Mapping[str, str]) -> Config:
         fetch_action=fetch_action,
         quays=parse_quays(options.get("quays", []), f"{path}: quays"),
         show_credits=bool(options.get("show_credits", Config.show_credits)),
-        rotation=rotation,
+        rotation=int(rotation),
         met_user_agent=options.get("met_user_agent") or Config.met_user_agent,
         entur_client_name=options.get("entur_client_name") or Config.entur_client_name,
     )
