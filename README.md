@@ -34,6 +34,7 @@ HTTP 304), so it catches up if a `fetch_now` call is missed.
 | `esphome/epaper-hall-display.yaml` | Device config: downloads frames from the app |
 | `esphome/components/epd_7in5b_partial/` | ESPHome external component: panel driver with partial refresh + frame download |
 | `esphome/examples/lambda-demo.yaml` | The original draw-on-device demo (clock + polarity check) |
+| `tools/make_images.py` | Draws the app's `icon.png` and `logo.png`: `uv run --project epaper_hall_display python tools/make_images.py` |
 
 ## Setup
 
