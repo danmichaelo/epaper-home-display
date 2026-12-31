@@ -33,7 +33,6 @@ HTTP 304), so it catches up if a `fetch_now` call is missed.
 | `epaper_hall_display/` | The app: Python frame server (render, serve, notify), `config.yaml`, `Dockerfile`, `DOCS.md` |
 | `esphome/epaper-hall-display.yaml` | Device config: downloads frames from the app |
 | `esphome/components/epd_7in5b_partial/` | ESPHome external component: panel driver with partial refresh + frame download |
-| `esphome/examples/lambda-demo.yaml` | The original draw-on-device demo (clock + polarity check) |
 | `renovate.json` | [Renovate](https://docs.renovatebot.com/): weekly PRs for the base image, `uv`, the Python packages in `uv.lock`, and the ESPHome version |
 | `tools/make_images.py` | Draws the app's `icon.png` and `logo.png`: `uv run --project epaper_hall_display python tools/make_images.py` |
 
