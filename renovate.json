@@ -1,0 +1,53 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "schedule:weekly"],
+  "timezone": "Europe/Oslo",
+  "ignorePaths": [],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 4am on the first day of the month"]
+  },
+  "packageRules": [
+    {
+      "description": "Tags like 3.14-alpine3.24: Python version, then Alpine version",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/home-assistant/base-python"],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)-alpine(?<patch>\\d+)\\.(?<build>\\d+)$"
+    },
+    {
+      "description": "Keep the version ranges in pyproject.toml; update the pinned versions in uv.lock",
+      "matchManagers": ["pep621"],
+      "rangeStrategy": "update-lockfile"
+    },
+    {
+      "description": "Group the app's Python packages",
+      "matchManagers": ["pep621"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Python packages"
+    },
+    {
+      "description": "The app only gets rebuilt on Home Assistant when its version changes",
+      "matchFileNames": ["epaper_hall_display/**"],
+      "prBodyNotes": [
+        "To ship this to Home Assistant, raise `version` in `epaper_hall_display/config.yaml` and add a line to `epaper_hall_display/CHANGELOG.md` in this PR."
+      ]
+    },
+    {
+      "description": "A new ESPHome version means reflashing the display: test before merging",
+      "matchPackageNames": ["esphome"],
+      "prBodyNotes": [
+        "Compile and flash `esphome/epaper-hall-display.yaml` with the new version, and check the display, before merging."
+      ]
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The ESPHome version in the uvx commands",
+      "managerFilePatterns": ["/^README\\.md$/", "/^esphome/.+\\.yaml$/"],
+      "matchStrings": ["uvx esphome@(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "esphome",
+      "datasourceTemplate": "pypi"
+    }
+  ]
+}
