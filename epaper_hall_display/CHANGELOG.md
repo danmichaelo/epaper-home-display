@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026.12.2
+
+- The AppArmor profile now blocks everything the app doesn't need.
+
+## 2026.12.1
+
+- Draft AppArmor profile, in complain mode: it logs what it would block, but
+  blocks nothing yet.
+- Rotation from the app options works (the Supervisor writes it as a string).
+- The display is now named epaper-hall-display; its fetch action is
+  esphome.epaper_hall_display_fetch_now.
+
 ## 2026.12.0
 
 - First version as a Home Assistant app. The location and time zone come from

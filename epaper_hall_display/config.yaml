@@ -1,5 +1,5 @@
 name: "E-paper hall display"
-version: "2026.12.0"
+version: "2026.12.2"
 slug: "epaper_hall_display"
 description: "Clock, weather, rain radar and departures for a Waveshare 7.5\" e-paper display on an ESP32"
 url: "https://github.com/danmichaelo/epaper-home-display"

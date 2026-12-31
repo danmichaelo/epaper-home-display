@@ -1,0 +1,94 @@
+#include <tunables/global>
+
+# AppArmor profile for the app. The Supervisor renames the profile to the app's
+# ID, like local_epaper_hall_display, when it loads it.
+#
+# Worked out in complain mode, which logged nothing for a running app. When the
+# app needs new access, add `complain` to the flags again, use the app, read
+# what it logged with `journalctl _TRANSPORT="audit" -g 'apparmor="ALLOWED"'`
+# on the host, add what is missing, then remove `complain`.
+
+profile epaper_hall_display flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+
+  # Capabilities
+  file,
+  signal (send) set=(kill,term,int,hup,cont),
+
+  # S6 overlay, from the example in the developer docs
+  /init ix,
+  /bin/** ix,
+  /usr/bin/** ix,
+  /run/{s6,s6-rc*,service}/** ix,
+  /package/** ix,
+  /command/** ix,
+  /etc/services.d/** rwix,
+  /etc/cont-init.d/** rwix,
+  /etc/cont-finish.d/** rwix,
+  /etc/s6-overlay/** rwix,
+  /run/{,**} rwk,
+  /dev/tty rw,
+
+  # Bashio
+  /usr/lib/bashio/** ix,
+  /tmp/** rwk,
+
+  # Options
+  /data/** rw,
+
+  # The frame server (CMD in the Dockerfile) runs in its own, stricter profile.
+  /opt/venv/bin/epaper-server cx -> epaper_server,
+
+  profile epaper_server flags=(attach_disconnected,mediate_deleted) {
+    #include <abstractions/base>
+
+    # Stop and restart signals from S6 overlay
+    signal (receive) peer=*_epaper_hall_display,
+
+    # HTTP: serving frames and the preview, and fetching weather, rain radar
+    # and departures. DNS lookups use UDP.
+    network inet stream,
+    network inet6 stream,
+    network inet dgram,
+    network inet6 dgram,
+    network netlink raw,
+    # asyncio's event loop wakes itself up through a Unix socket pair
+    network unix stream,
+
+    # The script and its interpreter (/opt/venv/bin/python links to it)
+    /opt/venv/bin/epaper-server r,
+    /opt/venv/bin/python* rix,
+    /usr/local/bin/python3* rix,
+
+    # Python, its standard library, and the installed packages, including
+    # compiled extensions (m: mapped into memory)
+    /usr/local/lib/** mr,
+    /usr/lib/** mr,
+    /lib/** mr,
+    /opt/venv/ r,
+    /opt/venv/** mr,
+    /app/ r,
+    /app/** r,
+
+    # Options, written by the Supervisor
+    /data/options.json r,
+
+    # Name resolution, HTTPS certificates, time zones
+    /etc/hosts r,
+    /etc/resolv.conf r,
+    /etc/nsswitch.conf r,
+    /etc/services r,
+    /etc/protocols r,
+    /etc/passwd r,
+    /etc/group r,
+    /etc/ssl/** r,
+    /etc/localtime r,
+    /usr/share/zoneinfo/** r,
+
+    # What the Python runtime reads about itself
+    @{PROC}/@{pid}/{stat,status,maps,mounts,fd/} r,
+    @{PROC}/sys/kernel/random/* r,
+    /sys/devices/system/cpu/{online,possible} r,
+    /sys/fs/cgroup/** r,
+  }
+}
