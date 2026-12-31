@@ -31,7 +31,7 @@ HTTP 304), so it catches up if a `fetch_now` call is missed.
 |---|---|
 | `repository.yaml` | Makes this repository a Home Assistant app repository |
 | `epaper_hall_display/` | The app: Python frame server (render, serve, notify), `config.yaml`, `Dockerfile`, `DOCS.md` |
-| `esphome/epaper-experiment.yaml` | Device config: downloads frames from the app |
+| `esphome/epaper-hall-display.yaml` | Device config: downloads frames from the app |
 | `esphome/components/epd_7in5b_partial/` | ESPHome external component: panel driver with partial refresh + frame download |
 | `esphome/examples/lambda-demo.yaml` | The original draw-on-device demo (clock + polarity check) |
 
@@ -119,8 +119,8 @@ options from `/data/options.json`, as written by the Supervisor.
 ```sh
 cd esphome
 cp secrets.example.yaml secrets.yaml   # WiFi, API key, and frame_url
-uvx esphome@2026.11.1 run epaper-experiment.yaml --device epaper-experiment.local
-uvx esphome@2026.11.1 logs epaper-experiment.yaml
+uvx esphome@2026.11.1 run epaper-hall-display.yaml --device epaper-experiment.local
+uvx esphome@2026.11.1 logs epaper-hall-display.yaml
 ```
 
 Set `frame_url` in `secrets.yaml` to the app's address as the ESP32 sees it:

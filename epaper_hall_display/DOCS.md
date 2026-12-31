@@ -7,7 +7,7 @@ a new image every 30 seconds, so it catches up if it misses one.
 
 ## Setup
 
-1. Flash the display with `esphome/epaper-experiment.yaml` from the
+1. Flash the display with `esphome/epaper-hall-display.yaml` from the
    [repository](https://github.com/danmichaelo/epaper-home-display), and set
    `frame_url` in its `secrets.yaml` to Home Assistant's address and port 8080,
    like `http://192.168.1.10:8080/frame.bin`.
