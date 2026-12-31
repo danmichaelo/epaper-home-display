@@ -61,16 +61,23 @@ MODES = ("TRAM", "METRO")
 
 
 def load_quays(path: Path) -> tuple[QuaySpec, ...]:
-    """Read quays from a TOML file (see quays.example.toml).
-
-    Raises ValueError with the file name and quay number on invalid entries,
-    so a typo stops the server at startup instead of hiding a row.
-    """
+    """Read quays from a TOML file (see quays.example.toml)."""
     with path.open("rb") as f:
         data = tomllib.load(f)
+    return parse_quays(data.get("quay", []), str(path))
+
+
+def parse_quays(entries: list, source: str) -> tuple[QuaySpec, ...]:
+    """Validate quay entries from the TOML file or the app options.
+
+    Raises ValueError naming the source and quay number on invalid entries,
+    so a typo stops the server at startup instead of hiding a row.
+    """
     specs = []
-    for i, entry in enumerate(data.get("quay", []), start=1):
-        where = f"{path}: quay #{i}"
+    for i, entry in enumerate(entries, start=1):
+        where = f"{source}: quay #{i}"
+        if not isinstance(entry, dict):
+            raise ValueError(f"{where}: expected a table with id and name")  # noqa: TRY004 - all config errors are ValueError
         unknown = set(entry) - {"id", "name", "min_minutes", "mode"}
         if unknown:
             raise ValueError(f"{where}: unknown keys {sorted(unknown)}")

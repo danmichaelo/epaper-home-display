@@ -1,0 +1,44 @@
+configuration:
+  fetch_action:
+    name: "Fetch action"
+    description: >-
+      The ESPHome action that tells the display to fetch a new frame right away,
+      like esphome.epaper_experiment_fetch_now. Leave empty to let the display
+      pick up frames when it polls.
+  rotation:
+    name: "Rotation"
+    description: >-
+      How far the panel is turned clockwise from landscape, in degrees. If the
+      dashboard is upside down, choose the other value.
+  show_credits:
+    name: "Show data credits"
+    description: >-
+      Credit MET Norway and Entur under the rain graph. Their licences require
+      it when the display is shared or public.
+  met_user_agent:
+    name: "MET Norway User-Agent"
+    description: >-
+      Identifies the app to MET Norway, whose terms ask for contact
+      information, like "epaper-hall-display you@example.com".
+  entur_client_name:
+    name: "Entur client name"
+    description: >-
+      The ET-Client-Name header Entur asks for, "<company>-<application>".
+  quays:
+    name: "Quays"
+    description: "The stops to show departures for, in this order."
+    fields:
+      id:
+        name: "Quay ID"
+        description: "Like NSR:Quay:104050. Find it on https://stoppested.entur.org."
+      name:
+        name: "Name"
+        description: "Short name shown above the departures."
+      min_minutes:
+        name: "Minimum minutes"
+        description: "Hide departures sooner than this, like the time it takes to walk there."
+      mode:
+        name: "Mode"
+        description: "TRAM shows a tram, METRO a circled T."
+network:
+  8080/tcp: "Frames for the display (/frame.bin). Set the display's frame_url to this port."

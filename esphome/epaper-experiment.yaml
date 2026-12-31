@@ -1,9 +1,10 @@
 # Waveshare e-Paper ESP32 Driver Board + 7.5" e-Paper (B) V3, driven black/white
 # with partial refresh by the local epd_7in5b_partial component.
 #
-# The device shows frames rendered by the server in ./server:
+# The device shows frames rendered by the epaper_hall_display app (../epaper_hall_display):
 #  * it polls frame_url every update_interval (cheap: unchanged frames get HTTP 304)
-#  * the server calls the fetch_now API action right after it renders a new frame
+#  * right after the app renders a new frame, it runs the fetch_now API action
+#    through Home Assistant's ESPHome integration
 
 esphome:
   name: epaper-experiment

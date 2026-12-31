@@ -17,6 +17,7 @@ from epaper_server.departures import (
     load_quays,
     minutes_until,
     parse_departures,
+    parse_quays,
 )
 from epaper_server.render import (
     MODE_ICONS,
@@ -227,3 +228,8 @@ def test_departure_label_minutes_then_clock_time():
     utc_departure = dataclasses.replace(utc_departure, expected=utc_departure.expected.astimezone(ZoneInfo("UTC")))
     assert departure_label(_dep(4.5), NOW, first=True) == "4 min"
     assert departure_label(utc_departure, NOW, first=False) == "17:26"  # shown in local time
+
+
+def test_parse_quays_rejects_entries_that_are_not_tables():
+    with pytest.raises(ValueError, match="options: quay #1: expected a table"):
+        parse_quays(["NSR:Quay:104050"], "options")

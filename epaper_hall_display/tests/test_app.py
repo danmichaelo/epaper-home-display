@@ -5,7 +5,7 @@ import aiohttp
 import pytest
 from PIL import Image
 
-from epaper_server.app import Config, FrameState, Renderer, create_app
+from epaper_server.app import Config, FrameState, Renderer, create_app, create_ingress_app
 from epaper_server.frame import FRAME_SIZE, HEIGHT, WIDTH, image_to_frame, to_panel
 from epaper_server.render import render_dashboard
 from epaper_server.weather import Weather
@@ -114,3 +114,38 @@ def test_rotation_setting(monkeypatch):
     monkeypatch.setenv("EPAPER_ROTATION", "180")
     with pytest.raises(ValueError, match="EPAPER_ROTATION"):
         config_from_env()
+
+
+async def test_preview_uses_relative_urls(aiohttp_client):
+    # Behind ingress the page lives under /api/hassio_ingress/<token>/.
+    client = await aiohttp_client(create_app())
+    html = await (await client.get("/")).text()
+    assert "src='frame.png'" in html
+    assert "'/frame.png" not in html
+
+
+async def test_device_port_without_preview(aiohttp_client):
+    client = await aiohttp_client(create_app(FrameState(), preview=False))
+    assert (await client.get("/frame.bin")).status == 200
+    assert (await client.get("/frame.png")).status == 404
+    assert (await client.get("/")).status == 404
+
+
+async def test_ingress_app_only_answers_the_ingress_proxy(aiohttp_client):
+    state = FrameState()
+    others = await aiohttp_client(create_ingress_app(state, ("172.30.32.2",)))
+    assert (await others.get("/")).status == 403
+    assert (await others.get("/frame.png")).status == 403
+    proxy = await aiohttp_client(create_ingress_app(state, ("127.0.0.1", "::1")))
+    assert (await proxy.get("/frame.png")).status == 200
+    assert (await proxy.get("/frame.bin")).status == 404  # the device uses the other port
+
+
+async def test_healthz_reports_a_stalled_render_loop(aiohttp_client):
+    state = FrameState(stale_after=300)
+    client = await aiohttp_client(create_app(state))
+    assert (await client.get("/healthz")).status == 200
+    state.alive_at -= 301
+    assert (await client.get("/healthz")).status == 503
+    state.touch()
+    assert (await client.get("/healthz")).status == 200

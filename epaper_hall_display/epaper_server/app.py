@@ -3,17 +3,19 @@
 import asyncio
 import io
 import logging
+import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import aiohttp
 from aiohttp import web
+from aiohttp.typedefs import Handler
 
 from .departures import QuayDepartures, QuaySpec, fetch_departures
-from .device import call_action
 from .frame import FRAME_SIZE, frame_etag, frame_to_image, from_panel, image_to_frame, to_panel
+from .homeassistant import HomeAssistant
 from .nowcast import Nowcast, NowcastClient
 from .render import render_dashboard
 from .weather import Weather, fetch_weather
@@ -23,14 +25,26 @@ _LOGGER = logging.getLogger(__name__)
 
 @dataclass
 class Config:
+    # The device downloads /frame.bin from this port.
     port: int = 8080
+    # Serve the preview (/ and /frame.png) on a port of its own, only to these
+    # addresses: Home Assistant's ingress proxy, when running as an app.
+    # None = serve the preview on `port` to anyone, for local development.
+    ingress_port: int | None = None
+    ingress_allowed: tuple[str, ...] = ("172.30.32.2",)
     timezone: str = "Europe/Oslo"
     render_interval: int = 60  # seconds
     weather_interval: int = 900  # seconds
+    # Location for weather and the rain graph. Unset = from Home Assistant if
+    # connected (see ha_url), otherwise no weather.
     latitude: float | None = None
     longitude: float | None = None
-    device_host: str | None = None
-    device_key: str | None = None
+    # Home Assistant's REST API: the home location, and fetch_action.
+    ha_url: str | None = None
+    ha_token: str | None = None
+    # Action that tells the device to fetch the new frame, run through Home
+    # Assistant's ESPHome integration. None = the device only polls.
+    fetch_action: str | None = None
     # MET Norway requires a User-Agent identifying the app and a way to contact you.
     met_user_agent: str = "epaper-experiment/0.1"
     # Entur quays to show departures for; empty = no departures panel.
@@ -49,6 +63,12 @@ class FrameState:
     rotation: int = Config.rotation  # for the upright preview
     frame: bytes = bytes(FRAME_SIZE)
     etag: str = field(default_factory=lambda: frame_etag(bytes(FRAME_SIZE)))
+    # For /healthz: when the render loop last showed it is alive (time.monotonic).
+    alive_at: float = field(default_factory=time.monotonic)
+    stale_after: float = 300  # seconds
+
+    def touch(self) -> None:
+        self.alive_at = time.monotonic()
 
     def set(self, frame: bytes) -> bool:
         """Store a frame; returns whether it differs from the current one."""
@@ -78,22 +98,54 @@ async def handle_frame_png(request: web.Request) -> web.Response:
 
 
 async def handle_index(_request: web.Request) -> web.Response:
+    # Relative URLs: behind ingress, the page is served under a changing path.
     html = (
         "<!doctype html><title>e-paper frame</title>"
         "<body style='background:#888;margin:2em'>"
-        "<img src='/frame.png' style='border:1px solid #000;max-width:100%'>"
-        "<script>setInterval(()=>{document.images[0].src='/frame.png?'+Date.now()},10000)</script>"
+        "<img src='frame.png' style='border:1px solid #000;max-width:100%'>"
+        "<script>setInterval(()=>{document.images[0].src='frame.png?'+Date.now()},10000)</script>"
     )
     return web.Response(text=html, content_type="text/html")
 
 
-def create_app(state: FrameState | None = None) -> web.Application:
+async def handle_healthz(request: web.Request) -> web.Response:
+    """For the Supervisor's watchdog: 503 when the render loop has stalled."""
+    state = request.app[STATE_KEY]
+    age = time.monotonic() - state.alive_at
+    if age > state.stale_after:
+        return web.Response(status=503, text=f"render loop stalled for {age:.0f} s\n")
+    return web.Response(text="ok\n")
+
+
+def create_app(state: FrameState | None = None, preview: bool = True) -> web.Application:
+    """The device's app: /frame.bin and /healthz, plus the preview if `preview`."""
     app = web.Application()
     app[STATE_KEY] = state or FrameState()
-    app.router.add_get("/", handle_index)
     app.router.add_get("/frame.bin", handle_frame_bin)
-    app.router.add_get("/frame.png", handle_frame_png)
+    app.router.add_get("/healthz", handle_healthz)
+    if preview:
+        _add_preview(app)
     return app
+
+
+def create_ingress_app(state: FrameState, allowed: tuple[str, ...]) -> web.Application:
+    """The preview alone, only for requests from Home Assistant's ingress proxy."""
+
+    @web.middleware
+    async def only_ingress(request: web.Request, handler: Handler) -> web.StreamResponse:
+        if request.remote not in allowed:
+            raise web.HTTPForbidden(text="Open the preview through Home Assistant\n")
+        return await handler(request)
+
+    app = web.Application(middlewares=[only_ingress])
+    app[STATE_KEY] = state
+    _add_preview(app)
+    return app
+
+
+def _add_preview(app: web.Application) -> None:
+    app.router.add_get("/", handle_index)
+    app.router.add_get("/frame.png", handle_frame_png)
 
 
 class Renderer:
@@ -179,6 +231,7 @@ class Renderer:
             self._config.show_credits,
         )
         changed = self._state.set(image_to_frame(to_panel(image, self._config.rotation)))
+        self._state.touch()
         if changed:
             _LOGGER.info("New frame %s", self._state.etag)
             if self._notify is not None:
@@ -195,33 +248,54 @@ class Renderer:
                 await self.render_once()
             except Exception:
                 _LOGGER.exception("Render failed")
+            self._state.touch()  # failed renders are logged; only a hang counts as unhealthy
             # Wake just after the next interval boundary (e.g. the start of a minute).
             now = datetime.now(self._tz).timestamp()
             await asyncio.sleep(interval - (now % interval) + 0.5)
 
 
 async def serve(config: Config) -> None:
-    state = FrameState(rotation=config.rotation)
-    app = create_app(state)
-
-    notify = None
-    if config.device_host and config.device_key:
-        host, key = config.device_host, config.device_key
-
-        async def notify() -> None:
-            await call_action(host, key, "fetch_now")
-
-    else:
-        _LOGGER.info("No device configured; the device will pick up frames when it polls")
+    state = FrameState(rotation=config.rotation, stale_after=max(300, 3 * config.render_interval))
 
     async with aiohttp.ClientSession() as session:
-        renderer = Renderer(config, state, session, notify)
-        runner = web.AppRunner(app)
-        await runner.setup()
-        site = web.TCPSite(runner, "0.0.0.0", config.port)
-        await site.start()
-        _LOGGER.info("Serving on http://0.0.0.0:%d (preview: /, frame: /frame.bin)", config.port)
+        ha = HomeAssistant(session, config.ha_url, config.ha_token) if config.ha_url and config.ha_token else None
+
+        # Start serving first, so /healthz answers while we wait for Home Assistant.
+        runners = [await _start(create_app(state, preview=config.ingress_port is None), config.port)]
+        _LOGGER.info("Serving frames on port %d", config.port)
+        if config.ingress_port is not None:
+            runners.append(await _start(create_ingress_app(state, config.ingress_allowed), config.ingress_port))
+            _LOGGER.info("Serving the preview to Home Assistant's ingress on port %d", config.ingress_port)
         try:
-            await renderer.run()
+            if ha is not None and (config.latitude is None or config.longitude is None):
+                location = await ha.wait_for_location()
+                config = replace(
+                    config, latitude=location.latitude, longitude=location.longitude, timezone=location.timezone
+                )
+                _LOGGER.info("Using the home location from Home Assistant (time zone %s)", location.timezone)
+            if config.latitude is None or config.longitude is None:
+                _LOGGER.info("No location; weather and the rain graph are off")
+
+            notify = None
+            if config.fetch_action and ha is not None:
+                action = config.fetch_action
+
+                async def notify() -> None:
+                    await ha.call_action(action)
+
+            elif config.fetch_action:
+                _LOGGER.warning("fetch_action is set but there is no Home Assistant connection; the device will poll")
+            else:
+                _LOGGER.info("No fetch_action; the device will pick up frames when it polls")
+
+            await Renderer(config, state, session, notify).run()
         finally:
-            await runner.cleanup()
+            for runner in runners:
+                await runner.cleanup()
+
+
+async def _start(app: web.Application, port: int) -> web.AppRunner:
+    runner = web.AppRunner(app)
+    await runner.setup()
+    await web.TCPSite(runner, "0.0.0.0", port).start()
+    return runner

@@ -46,15 +46,16 @@ class Weather:
     description: str
 
 
-async def fetch_weather(session: aiohttp.ClientSession, latitude: float, longitude: float) -> Weather:
+async def fetch_weather(session: aiohttp.ClientSession, latitude: float, longitude: float, url: str = URL) -> Weather:
     params = {
-        "latitude": str(latitude),
-        "longitude": str(longitude),
+        # 4 decimals (about 10 m) is plenty for weather; don't send more.
+        "latitude": f"{latitude:.4f}",
+        "longitude": f"{longitude:.4f}",
         "current": "temperature_2m,wind_speed_10m,weather_code",
         "wind_speed_unit": "ms",
     }
     timeout = aiohttp.ClientTimeout(total=10)
-    async with session.get(URL, params=params, timeout=timeout) as resp:
+    async with session.get(url, params=params, timeout=timeout) as resp:
         resp.raise_for_status()
         current = (await resp.json())["current"]
     return Weather(

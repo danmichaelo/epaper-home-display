@@ -1,7 +1,9 @@
-"""Entry point: configuration comes from environment variables (see README).
+"""Entry point.
 
-A .env file in the current directory (or a parent) is loaded first; variables
-already set in the environment take precedence over it.
+As a Home Assistant app, the configuration comes from the app options in
+/data/options.json (see options.py). Otherwise it comes from environment
+variables (see README): a .env file in the current directory (or a parent) is
+loaded first, and variables already set in the environment take precedence.
 """
 
 import asyncio
@@ -13,6 +15,7 @@ from dotenv import find_dotenv, load_dotenv
 
 from .app import Config, serve
 from .departures import QuaySpec, load_quays
+from .options import OPTIONS_FILE, config_from_options
 
 
 def _optional_float(name: str) -> float | None:
@@ -56,8 +59,9 @@ def config_from_env() -> Config:
         weather_interval=int(os.environ.get("EPAPER_WEATHER_INTERVAL", "900")),
         latitude=_optional_float("EPAPER_LATITUDE"),
         longitude=_optional_float("EPAPER_LONGITUDE"),
-        device_host=os.environ.get("EPAPER_DEVICE_HOST") or None,
-        device_key=os.environ.get("EPAPER_DEVICE_KEY") or None,
+        ha_url=os.environ.get("EPAPER_HA_URL") or None,
+        ha_token=os.environ.get("EPAPER_HA_TOKEN") or None,
+        fetch_action=os.environ.get("EPAPER_FETCH_ACTION") or None,
         met_user_agent=os.environ.get("EPAPER_MET_USER_AGENT") or Config.met_user_agent,
         quays=_quays_from_file(),
         entur_client_name=os.environ.get("EPAPER_ENTUR_CLIENT_NAME") or Config.entur_client_name,
@@ -67,15 +71,16 @@ def config_from_env() -> Config:
 
 
 def main() -> None:
-    load_dotenv(find_dotenv(usecwd=True))
+    options = Path(os.environ.get("EPAPER_OPTIONS_FILE") or OPTIONS_FILE)
+    if not options.exists():
+        load_dotenv(find_dotenv(usecwd=True))
     logging.basicConfig(
         level=os.environ.get("EPAPER_LOG_LEVEL", "INFO"),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
-    # aioesphomeapi logs every connection at INFO.
-    logging.getLogger("aioesphomeapi").setLevel(logging.WARNING)
+    config = config_from_options(options, os.environ) if options.exists() else config_from_env()
     try:
-        asyncio.run(serve(config_from_env()))
+        asyncio.run(serve(config))
     except KeyboardInterrupt:
         pass
 

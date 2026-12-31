@@ -1,0 +1,44 @@
+configuration:
+  fetch_action:
+    name: "Hente-handling"
+    description: >-
+      ESPHome-handlingen som ber skjermen hente et nytt bilde med en gang, for
+      eksempel esphome.epaper_experiment_fetch_now. La feltet stå tomt for å la
+      skjermen hente bilder når den spør av seg selv.
+  rotation:
+    name: "Rotasjon"
+    description: >-
+      Hvor mange grader skjermen er dreid med klokka fra liggende stilling. Står
+      bildet opp ned, velg den andre verdien.
+  show_credits:
+    name: "Vis datakilder"
+    description: >-
+      Krediter MET Norge og Entur under nedbørsgrafen. Lisensene deres krever
+      det når skjermen er delt eller offentlig.
+  met_user_agent:
+    name: "User-Agent for MET Norge"
+    description: >-
+      Identifiserer appen overfor MET Norge, som ber om kontaktinformasjon, for
+      eksempel «epaper-hall-display deg@example.com».
+  entur_client_name:
+    name: "Klientnavn for Entur"
+    description: >-
+      ET-Client-Name-headeren Entur ber om, «<selskap>-<applikasjon>».
+  quays:
+    name: "Stoppesteder"
+    description: "Plattformene det skal vises avganger fra, i denne rekkefølgen."
+    fields:
+      id:
+        name: "Plattform-ID"
+        description: "For eksempel NSR:Quay:104050. Finn den på https://stoppested.entur.org."
+      name:
+        name: "Navn"
+        description: "Kort navn som vises over avgangene."
+      min_minutes:
+        name: "Minste antall minutter"
+        description: "Skjul avganger som går før dette, for eksempel tiden det tar å gå dit."
+      mode:
+        name: "Transportmiddel"
+        description: "TRAM viser en trikk, METRO en T i en sirkel."
+network:
+  8080/tcp: "Bilder til skjermen (/frame.bin). Sett frame_url på skjermen til denne porten."

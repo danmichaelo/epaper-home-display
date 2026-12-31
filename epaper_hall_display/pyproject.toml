@@ -5,7 +5,6 @@ description = "Renders frames for the e-paper display and serves them to the ESP
 requires-python = ">=3.12"
 dependencies = [
     "aiohttp>=3.10",
-    "aioesphomeapi>=46,<47",
     "pillow>=11",
     "python-dotenv>=1",
 ]
