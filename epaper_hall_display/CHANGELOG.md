@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026.12.3
+
+- Python 3.15 (base image `base-python:3.15-alpine3.24`).
+
 ## 2026.12.2
 
 - The AppArmor profile now blocks everything the app doesn't need.
