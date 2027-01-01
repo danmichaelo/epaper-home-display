@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027.1.1
+
+- New options **Sleep from** and **Sleep to**: show a "Zzz" screen at night,
+  without refreshing the panel or fetching data.
+
 ## 2027.1.0
 
 - New option **Message entity**: shows the state of a Home Assistant entity,

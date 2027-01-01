@@ -50,6 +50,13 @@ For example, a template sensor helper that shows a message while a switch is on:
 {{ 'Internett er slått av' if is_state('switch.block_internet', 'on') else '' }}
 ```
 
+### Sleep from and Sleep to
+
+When to show a "Zzz" screen instead of the dashboard, like `23:00` to `06:30`.
+The image stays the same all night, so the panel isn't refreshed, and the app
+fetches no data. A message from **Message entity** doesn't show either. Leave
+both empty to never sleep.
+
 ### Rotation
 
 How far the panel is turned clockwise from landscape: `90` or `270`. If the

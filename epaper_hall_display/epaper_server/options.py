@@ -13,6 +13,7 @@ from pathlib import Path
 from .app import Config
 from .departures import parse_quays
 from .homeassistant import ACTION_RE, ENTITY_RE, SUPERVISOR_CORE_URL
+from .sleep import parse_sleep_hours
 
 OPTIONS_FILE = Path("/data/options.json")
 INGRESS_PORT = 8099  # ingress_port in config.yaml
@@ -39,6 +40,7 @@ def config_from_options(path: Path, env: Mapping[str, str]) -> Config:
         quays=parse_quays(options.get("quays", []), f"{path}: quays"),
         show_credits=bool(options.get("show_credits", Config.show_credits)),
         rotation=int(rotation),
+        sleep=parse_sleep_hours(options.get("sleep_from"), options.get("sleep_to"), f"{path}: sleep_from/sleep_to"),
         met_user_agent=options.get("met_user_agent") or Config.met_user_agent,
         entur_client_name=options.get("entur_client_name") or Config.entur_client_name,
     )

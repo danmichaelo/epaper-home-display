@@ -105,6 +105,7 @@ file there is no departures panel.
 | `EPAPER_LATITUDE`, `EPAPER_LONGITUDE` | unset | Location for the weather (Open-Meteo) and the precipitation graph (MET Norway). Unset = Home Assistant's home location, or no weather without Home Assistant |
 | `EPAPER_TIMEZONE` | `Europe/Oslo` | Clock time zone, unless it comes from Home Assistant with the location |
 | `EPAPER_WEATHER_INTERVAL` | `900` | Seconds between weather requests |
+| `EPAPER_SLEEP_FROM`, `EPAPER_SLEEP_TO` | unset | Show a "Zzz" screen between these times, like `23:00` and `06:30`. Unset = never |
 | `EPAPER_ROTATION` | `90` | How far the panel is turned clockwise from landscape: `90` or `270`. If the dashboard is upside down, switch to the other |
 | `EPAPER_SHOW_CREDITS` | `true` | Credit MET Norway and Entur under the rain graph. Their licences (CC BY 4.0, NLOD) require credit when the display is shared or public; `false` for a private display |
 | `EPAPER_QUAYS_FILE` | `quays.toml` | Quays to show departures for (see above). Missing file = no departures panel |

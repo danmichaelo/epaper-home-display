@@ -90,6 +90,24 @@ def render_dashboard(
     return image
 
 
+def render_sleep() -> Image.Image:
+    """The night screen: a moon and "Zzz", upright in portrait.
+
+    Always the same image, so the panel isn't refreshed all night, and mostly
+    white, so it leaves little ghosting in the morning.
+    """
+    image = Image.new("1", (PORTRAIT_WIDTH, PORTRAIT_HEIGHT), WHITE)
+    draw = ImageDraw.Draw(image)
+    draw.fontmode = "1"
+    # A crescent: a black disc with a white one cut out of its upper right.
+    draw.ellipse((90, 400, 290, 600), fill=BLACK)
+    draw.ellipse((150, 375, 330, 555), fill=WHITE)
+    # The Zs drift up and to the right, growing.
+    for x, baseline, size in ((225, 480, 80), (285, 385, 120), (355, 255, 170)):
+        draw.text((x, baseline), "Z" if size == 170 else "z", font=_font(size), fill=BLACK, anchor="ms")
+    return image
+
+
 def _wrap(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont, width: float) -> list[str]:
     """Break text between words into lines of at most width pixels; a longer word gets its own line."""
     lines: list[str] = []
