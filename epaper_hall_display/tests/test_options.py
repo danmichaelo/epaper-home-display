@@ -8,6 +8,7 @@ from epaper_server.options import config_from_options
 # As the Supervisor writes them: list(...) options are strings.
 OPTIONS = {
     "fetch_action": "esphome.epaper_hall_display_fetch_now",
+    "message_entity": "sensor.hall_message",
     "rotation": "270",
     "show_credits": False,
     "quays": [
@@ -28,6 +29,7 @@ def test_config_from_options(tmp_path):
     assert config.rotation == 270
     assert config.show_credits is False
     assert config.fetch_action == "esphome.epaper_hall_display_fetch_now"
+    assert config.message_entity == "sensor.hall_message"
     assert config.quays == (
         QuaySpec("NSR:Quay:104050", "Lakkegata", 3, "TRAM"),
         QuaySpec("NSR:Quay:11026", "Carl Berner", 12, "METRO"),
@@ -44,6 +46,7 @@ def test_optional_options_left_out(tmp_path):
     # The Supervisor leaves unset optional options out of options.json.
     config = config_from_options(_write(tmp_path, {"rotation": "90", "show_credits": True, "quays": []}), {})
     assert config.fetch_action is None
+    assert config.message_entity is None
     assert config.quays == ()
     assert config.met_user_agent.startswith("epaper")
     assert config.entur_client_name.startswith("private-")
@@ -54,6 +57,7 @@ def test_optional_options_left_out(tmp_path):
     [
         ({"rotation": "180"}, "rotation"),
         ({"fetch_action": "fetch_now"}, "fetch_action"),
+        ({"message_entity": "hall_message"}, "message_entity"),
         ({"quays": [{"id": "104050", "name": "X"}]}, "quays: quay #1: id"),
     ],
 )

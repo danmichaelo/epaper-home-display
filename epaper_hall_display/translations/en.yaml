@@ -5,6 +5,11 @@ configuration:
       The ESPHome action that tells the display to fetch a new frame right away,
       like esphome.epaper_hall_display_fetch_now. Leave empty to let the display
       pick up frames when it polls.
+  message_entity:
+    name: "Message entity"
+    description: >-
+      An entity whose state is shown as a large message in place of the
+      departures, like sensor.hall_message. Departures show when it is empty.
   rotation:
     name: "Rotation"
     description: >-

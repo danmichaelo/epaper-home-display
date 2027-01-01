@@ -1,5 +1,5 @@
 name: "E-paper hall display"
-version: "2026.12.3"
+version: "2027.1.0"
 slug: "epaper_hall_display"
 description: "Clock, weather, rain radar and departures for a Waveshare 7.5\" e-paper display on an ESP32"
 url: "https://github.com/danmichaelo/epaper-home-display"
@@ -8,8 +8,8 @@ arch:
   - amd64
 # The base image runs S6 overlay as its init.
 init: false
-# Home location and time zone (/api/config), and the action that tells the
-# ESP32 to fetch a new frame. See DOCS.md.
+# Home location and time zone (/api/config), the message to show, and the
+# action that tells the ESP32 to fetch a new frame. See DOCS.md.
 homeassistant_api: true
 # The preview, inside Home Assistant.
 ingress: true
@@ -27,6 +27,7 @@ options:
   quays: []
 schema:
   fetch_action: "match(^[a-z0-9_]+\\.[a-z0-9_]+$)?"
+  message_entity: "match(^[a-z0-9_]+\\.[a-z0-9_]+$)?"
   rotation: "list(90|270)"
   show_credits: bool
   met_user_agent: "str?"

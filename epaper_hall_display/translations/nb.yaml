@@ -5,6 +5,11 @@ configuration:
       ESPHome-handlingen som ber skjermen hente et nytt bilde med en gang, for
       eksempel esphome.epaper_hall_display_fetch_now. La feltet stå tomt for å la
       skjermen hente bilder når den spør av seg selv.
+  message_entity:
+    name: "Meldingsentitet"
+    description: >-
+      En entitet der tilstanden vises som en stor melding i stedet for avgangene,
+      for eksempel sensor.hall_message. Avgangene vises når tilstanden er tom.
   rotation:
     name: "Rotasjon"
     description: >-
