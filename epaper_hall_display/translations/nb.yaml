@@ -10,6 +10,14 @@ configuration:
     description: >-
       En entitet der tilstanden vises som en stor melding i stedet for avgangene,
       for eksempel sensor.hall_message. Avgangene vises når tilstanden er tom.
+  sleep_from:
+    name: "Sov fra"
+    description: >-
+      Vis en «Zzz»-skjerm fra dette klokkeslettet, for eksempel 23:00, fram til
+      Sov til. La begge stå tomme for å aldri sove.
+  sleep_to:
+    name: "Sov til"
+    description: "Når dashbordet kommer tilbake, for eksempel 06:30."
   rotation:
     name: "Rotasjon"
     description: >-

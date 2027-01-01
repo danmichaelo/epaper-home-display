@@ -1,5 +1,5 @@
 name: "E-paper hall display"
-version: "2027.1.0"
+version: "2027.1.1"
 slug: "epaper_hall_display"
 description: "Clock, weather, rain radar and departures for a Waveshare 7.5\" e-paper display on an ESP32"
 url: "https://github.com/danmichaelo/epaper-home-display"
@@ -28,6 +28,8 @@ options:
 schema:
   fetch_action: "match(^[a-z0-9_]+\\.[a-z0-9_]+$)?"
   message_entity: "match(^[a-z0-9_]+\\.[a-z0-9_]+$)?"
+  sleep_from: "match(^([01][0-9]|2[0-3]):[0-5][0-9]$)?"
+  sleep_to: "match(^([01][0-9]|2[0-3]):[0-5][0-9]$)?"
   rotation: "list(90|270)"
   show_credits: bool
   met_user_agent: "str?"

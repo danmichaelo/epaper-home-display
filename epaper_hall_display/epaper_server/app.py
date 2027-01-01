@@ -12,12 +12,14 @@ from zoneinfo import ZoneInfo
 import aiohttp
 from aiohttp import web
 from aiohttp.typedefs import Handler
+from PIL import Image
 
 from .departures import QuayDepartures, QuaySpec, fetch_departures
 from .frame import FRAME_SIZE, frame_etag, frame_to_image, from_panel, image_to_frame, to_panel
 from .homeassistant import HomeAssistant
 from .nowcast import Nowcast, NowcastClient
-from .render import render_dashboard
+from .render import render_dashboard, render_sleep
+from .sleep import SleepHours
 from .weather import Weather, fetch_weather
 
 _LOGGER = logging.getLogger(__name__)
@@ -58,6 +60,8 @@ class Config:
     show_credits: bool = True
     # How far the panel is turned clockwise from landscape: 90 or 270 degrees.
     rotation: int = 90
+    # When to show the sleep screen instead of the dashboard. None = never.
+    sleep: SleepHours | None = None
 
 
 @dataclass
@@ -230,25 +234,13 @@ class Renderer:
             _LOGGER.warning("Could not read the message: %s", str(err) or type(err).__name__)
 
     async def render_once(self) -> bool:
-        await self._refresh_weather()
-        nowcast = await self._refresh_nowcast()
-        await self._refresh_message()
-        if not self._message:  # a message replaces the departures
-            await self._refresh_departures()
-        departures = self._departures
-        if departures is None and self._config.quays:
-            departures = ()  # configured but never fetched: show "unavailable"
-        image = render_dashboard(
-            datetime.now(self._tz),
-            self._weather,
-            self._weather_error,
-            nowcast,
-            self._nowcast_error,
-            departures,
-            self._departures_error,
-            self._config.show_credits,
-            self._message,
-        )
+        """Render and store the current screen; returns whether it changed, after notifying the device."""
+        sleep = self._config.sleep
+        if sleep is not None and datetime.now(self._tz).time() in sleep:
+            # Always the same image and nothing to fetch, so the panel rests too.
+            image = render_sleep()
+        else:
+            image = await self._render_dashboard()
         changed = self._state.set(image_to_frame(to_panel(image, self._config.rotation)))
         self._state.touch()
         if changed:
@@ -259,6 +251,27 @@ class Renderer:
                 except Exception as err:  # noqa: BLE001 - the device also polls, so not fatal
                     _LOGGER.warning("Could not notify device: %s", err)
         return changed
+
+    async def _render_dashboard(self) -> Image.Image:
+        await self._refresh_weather()
+        nowcast = await self._refresh_nowcast()
+        await self._refresh_message()
+        if not self._message:  # a message replaces the departures
+            await self._refresh_departures()
+        departures = self._departures
+        if departures is None and self._config.quays:
+            departures = ()  # configured but never fetched: show "unavailable"
+        return render_dashboard(
+            datetime.now(self._tz),
+            self._weather,
+            self._weather_error,
+            nowcast,
+            self._nowcast_error,
+            departures,
+            self._departures_error,
+            self._config.show_credits,
+            self._message,
+        )
 
     async def run(self) -> None:
         interval = self._config.render_interval

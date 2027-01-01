@@ -16,6 +16,7 @@ from dotenv import find_dotenv, load_dotenv
 from .app import Config, serve
 from .departures import QuaySpec, load_quays
 from .options import OPTIONS_FILE, config_from_options
+from .sleep import parse_sleep_hours
 
 
 def _optional_float(name: str) -> float | None:
@@ -68,6 +69,9 @@ def config_from_env() -> Config:
         entur_client_name=os.environ.get("EPAPER_ENTUR_CLIENT_NAME") or Config.entur_client_name,
         show_credits=_bool("EPAPER_SHOW_CREDITS", Config.show_credits),
         rotation=_rotation(),
+        sleep=parse_sleep_hours(
+            os.environ.get("EPAPER_SLEEP_FROM"), os.environ.get("EPAPER_SLEEP_TO"), "EPAPER_SLEEP_FROM/EPAPER_SLEEP_TO"
+        ),
     )
 
 

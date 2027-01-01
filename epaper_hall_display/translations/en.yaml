@@ -10,6 +10,14 @@ configuration:
     description: >-
       An entity whose state is shown as a large message in place of the
       departures, like sensor.hall_message. Departures show when it is empty.
+  sleep_from:
+    name: "Sleep from"
+    description: >-
+      Show a "Zzz" screen from this time, like 23:00, until Sleep to. Leave both
+      empty to never sleep.
+  sleep_to:
+    name: "Sleep to"
+    description: "When the dashboard comes back, like 06:30."
   rotation:
     name: "Rotation"
     description: >-
