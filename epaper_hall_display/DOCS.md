@@ -37,6 +37,19 @@ The action to run after each new image, like
 `esphome.epaper_hall_display_fetch_now`. Leave it empty to let the display pick
 up new images when it checks, up to 30 seconds later.
 
+### Message entity
+
+An entity whose state is shown as a large message in place of the departures,
+like `sensor.hall_message`. The departures show when the state is empty,
+`unknown` or `unavailable`. The app reads it once a minute, so a change can take
+a minute to show. The longer the message, the smaller the letters.
+
+For example, a template sensor helper that shows a message while a switch is on:
+
+```jinja
+{{ 'Internett er slått av' if is_state('switch.block_internet', 'on') else '' }}
+```
+
 ### Rotation
 
 How far the panel is turned clockwise from landscape: `90` or `270`. If the
@@ -83,10 +96,11 @@ One entry per platform, shown in this order:
 
 ## Access to Home Assistant
 
-The app uses Home Assistant's API to read the home location and to run the
-fetch action. Home Assistant only offers this access in full, so the app could
-do anything an administrator can. It reads `/api/config` and calls the one
-action in **Fetch action**, nothing else.
+The app uses Home Assistant's API to read the home location and the message, and
+to run the fetch action. Home Assistant only offers this access in full, so the
+app could do anything an administrator can. It reads `/api/config` and the one
+entity in **Message entity**, and calls the one action in **Fetch action**,
+nothing else.
 
 ## Network
 

@@ -39,12 +39,14 @@ class Config:
     # connected (see ha_url), otherwise no weather.
     latitude: float | None = None
     longitude: float | None = None
-    # Home Assistant's REST API: the home location, and fetch_action.
+    # Home Assistant's REST API: the home location, message_entity and fetch_action.
     ha_url: str | None = None
     ha_token: str | None = None
     # Action that tells the device to fetch the new frame, run through Home
     # Assistant's ESPHome integration. None = the device only polls.
     fetch_action: str | None = None
+    # Entity whose state replaces the departures when it isn't empty. None = no messages.
+    message_entity: str | None = None
     # MET Norway requires a User-Agent identifying the app and a way to contact you.
     met_user_agent: str = "epaper-experiment/0.1"
     # Entur quays to show departures for; empty = no departures panel.
@@ -157,11 +159,14 @@ class Renderer:
         state: FrameState,
         session: aiohttp.ClientSession,
         notify: Callable[[], Awaitable[None]] | None,
+        read_message: Callable[[], Awaitable[str]] | None = None,
     ) -> None:
         self._config = config
         self._state = state
         self._session = session
         self._notify = notify
+        self._read_message = read_message
+        self._message = ""
         self._tz = ZoneInfo(config.timezone)
         self._weather: Weather | None = None
         self._weather_error: str | None = None
@@ -213,10 +218,23 @@ class Renderer:
             _LOGGER.warning("Departures fetch failed: %s", err)
             self._departures_error = str(err) or type(err).__name__
 
+    async def _refresh_message(self) -> None:
+        if self._read_message is None:
+            return
+        try:
+            self._message = await self._read_message()
+        except LookupError as err:  # the entity is gone, so its last message is too
+            _LOGGER.warning("Message: %s", err)
+            self._message = ""
+        except Exception as err:  # noqa: BLE001 - keep the last message while Home Assistant is away
+            _LOGGER.warning("Could not read the message: %s", str(err) or type(err).__name__)
+
     async def render_once(self) -> bool:
         await self._refresh_weather()
         nowcast = await self._refresh_nowcast()
-        await self._refresh_departures()
+        await self._refresh_message()
+        if not self._message:  # a message replaces the departures
+            await self._refresh_departures()
         departures = self._departures
         if departures is None and self._config.quays:
             departures = ()  # configured but never fetched: show "unavailable"
@@ -229,6 +247,7 @@ class Renderer:
             departures,
             self._departures_error,
             self._config.show_credits,
+            self._message,
         )
         changed = self._state.set(image_to_frame(to_panel(image, self._config.rotation)))
         self._state.touch()
@@ -288,7 +307,17 @@ async def serve(config: Config) -> None:
             else:
                 _LOGGER.info("No fetch_action; the device will pick up frames when it polls")
 
-            await Renderer(config, state, session, notify).run()
+            read_message = None
+            if config.message_entity and ha is not None:
+                entity = config.message_entity
+
+                async def read_message() -> str:
+                    return await ha.message(entity)
+
+            elif config.message_entity:
+                _LOGGER.warning("message_entity is set but there is no Home Assistant connection; no messages")
+
+            await Renderer(config, state, session, notify, read_message).run()
         finally:
             for runner in runners:
                 await runner.cleanup()

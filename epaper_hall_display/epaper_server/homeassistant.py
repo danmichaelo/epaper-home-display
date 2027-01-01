@@ -1,5 +1,5 @@
-"""Home Assistant's REST API: the home location, and the action that tells the
-ESP32 to fetch a new frame (through the ESPHome integration).
+"""Home Assistant's REST API: the home location, the message to show, and the
+action that tells the ESP32 to fetch a new frame (through the ESPHome integration).
 
 As an app, the server reaches it through the Supervisor's proxy at
 http://supervisor/core with the app's SUPERVISOR_TOKEN. Run locally, give it
@@ -17,6 +17,7 @@ _LOGGER = logging.getLogger(__name__)
 
 SUPERVISOR_CORE_URL = "http://supervisor/core"
 ACTION_RE = re.compile(r"^([a-z0-9_]+)\.([a-z0-9_]+)$")
+ENTITY_RE = ACTION_RE  # same form: "domain.name"
 TIMEOUT = aiohttp.ClientTimeout(total=15)
 
 
@@ -51,6 +52,19 @@ class HomeAssistant:
                 _LOGGER.warning("Could not read the home location from Home Assistant (%s); retrying", reason)
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, max_delay)
+
+    async def message(self, entity_id: str) -> str:
+        """The state of an entity like "sensor.hall_message" as text to show; "" when it has none."""
+        if ENTITY_RE.match(entity_id) is None:
+            raise ValueError(f'entity must look like "domain.name", not {entity_id!r}')
+        async with self._session.get(
+            f"{self._url}/api/states/{entity_id}", headers=self._headers, timeout=TIMEOUT
+        ) as resp:
+            if resp.status == 404:
+                raise LookupError(f"Home Assistant has no entity {entity_id}")
+            resp.raise_for_status()
+            state = (await resp.json())["state"]
+        return "" if state in ("unknown", "unavailable") else " ".join(state.split())
 
     async def call_action(self, action: str) -> None:
         """Run an action like "esphome.epaper_hall_display_fetch_now"."""

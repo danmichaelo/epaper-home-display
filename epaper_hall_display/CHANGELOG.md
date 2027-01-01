@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027.1.0
+
+- New option **Message entity**: shows the state of a Home Assistant entity,
+  like a template sensor, as a large message in place of the departures.
+
 ## 2026.12.3
 
 - Python 3.15 (base image `base-python:3.15-alpine3.24`).

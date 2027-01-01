@@ -3,9 +3,10 @@ from datetime import datetime
 
 import aiohttp
 import pytest
-from PIL import Image
+from PIL import Image, ImageChops
 
 from epaper_server.app import Config, FrameState, Renderer, create_app, create_ingress_app
+from epaper_server.departures import QuaySpec
 from epaper_server.frame import FRAME_SIZE, HEIGHT, WIDTH, image_to_frame, to_panel
 from epaper_server.render import render_dashboard
 from epaper_server.weather import Weather
@@ -149,3 +150,55 @@ async def test_healthz_reports_a_stalled_render_loop(aiohttp_client):
     assert (await client.get("/healthz")).status == 503
     state.touch()
     assert (await client.get("/healthz")).status == 200
+
+
+def test_message_replaces_departures():
+    now = datetime(2026, 12, 14, 9, 30)
+    plain = render_dashboard(now, None)
+    unavailable = render_dashboard(now, None, departures=())
+    assert render_dashboard(now, None, departures=(), message="").tobytes() == unavailable.tobytes()
+    for message in ("Internett er slått av", "Internett er slått av " * 12, "ord " * 300, "x" * 255):
+        image = render_dashboard(now, None, message=message)
+        assert render_dashboard(now, None, departures=(), message=message).tobytes() == image.tobytes()
+        # Fills the area between the header and the rain graph, and nothing outside it.
+        assert ImageChops.logical_xor(plain, image).getbbox() == (16, 108, 465, 639)
+
+
+async def test_departures_are_not_fetched_while_a_message_shows(monkeypatch):
+    messages = ["Internett er slått av", ""]
+    fetches = []
+
+    async def read_message():
+        return messages.pop(0)
+
+    async def fetch(*_args):
+        fetches.append(1)
+        return ()
+
+    monkeypatch.setattr("epaper_server.app.fetch_departures", fetch)
+    config = Config(quays=(QuaySpec("NSR:Quay:1", "Grefsen"),))
+    async with aiohttp.ClientSession() as session:
+        renderer = Renderer(config, FrameState(), session, None, read_message)
+        await renderer.render_once()
+        assert fetches == []
+        await renderer.render_once()
+        assert fetches == [1]
+
+
+async def test_renderer_message_follows_home_assistant():
+    results = ["Internett er slått av", ConnectionError("restarting"), LookupError("no entity")]
+    shown = []
+
+    async def read_message():
+        result = results.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    async with aiohttp.ClientSession() as session:
+        renderer = Renderer(Config(), FrameState(), session, None, read_message)
+        for _ in range(3):
+            await renderer.render_once()
+            shown.append(renderer._message)
+    # Kept while Home Assistant is away, dropped when the entity is gone.
+    assert shown == ["Internett er slått av", "Internett er slått av", ""]
