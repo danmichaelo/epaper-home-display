@@ -8,7 +8,7 @@ from epaper_server.homeassistant import HomeAssistant, Location
 @pytest.fixture
 async def fake_ha(aiohttp_server):
     """A Home Assistant REST API with one ESPHome action; records the requests."""
-    seen = {"calls": [], "auth": set(), "config_failures": 0}
+    seen = {"calls": [], "auth": set(), "config_failures": 0, "states": {}}
 
     async def config(request):
         seen["auth"].add(request.headers.get("Authorization"))
@@ -25,7 +25,14 @@ async def fake_ha(aiohttp_server):
         seen["calls"].append(f"{domain}.{name}")
         return web.json_response([])
 
+    async def state(request):
+        entity_id = request.match_info["entity_id"]
+        if entity_id not in seen["states"]:
+            return web.json_response({"message": "Entity not found."}, status=404)
+        return web.json_response({"entity_id": entity_id, "state": seen["states"][entity_id]})
+
     app = web.Application()
+    app.router.add_get("/api/states/{entity_id}", state)
     app.router.add_get("/api/config", config)
     app.router.add_post("/api/services/{domain}/{name}", service)
     server = await aiohttp_server(app)
@@ -65,3 +72,27 @@ async def test_call_action_rejects_malformed_names(fake_ha, action):
     with pytest.raises(ValueError, match="domain.name"):
         await ha.call_action(action)
     assert seen["calls"] == []
+
+
+@pytest.mark.parametrize(
+    ("state", "message"),
+    [
+        ("Internett er slått av", "Internett er slått av"),
+        (" To\nlinjer ", "To linjer"),
+        ("", ""),
+        ("unknown", ""),
+        ("unavailable", ""),
+    ],
+)
+async def test_message(fake_ha, state, message):
+    ha, seen = fake_ha
+    seen["states"]["sensor.hall_message"] = state
+    assert await ha.message("sensor.hall_message") == message
+
+
+async def test_message_from_missing_or_malformed_entity(fake_ha):
+    ha, _seen = fake_ha
+    with pytest.raises(LookupError, match="sensor.other"):
+        await ha.message("sensor.other")
+    with pytest.raises(ValueError, match="domain.name"):
+        await ha.message("../config")

@@ -62,6 +62,7 @@ def config_from_env() -> Config:
         ha_url=os.environ.get("EPAPER_HA_URL") or None,
         ha_token=os.environ.get("EPAPER_HA_TOKEN") or None,
         fetch_action=os.environ.get("EPAPER_FETCH_ACTION") or None,
+        message_entity=os.environ.get("EPAPER_MESSAGE_ENTITY") or None,
         met_user_agent=os.environ.get("EPAPER_MET_USER_AGENT") or Config.met_user_agent,
         quays=_quays_from_file(),
         entur_client_name=os.environ.get("EPAPER_ENTUR_CLIENT_NAME") or Config.entur_client_name,

@@ -99,8 +99,9 @@ file there is no departures panel.
 |---|---|---|
 | `EPAPER_PORT` | `8080` | HTTP port |
 | `EPAPER_RENDER_INTERVAL` | `60` | Seconds between renders (aligned to the clock) |
-| `EPAPER_HA_URL`, `EPAPER_HA_TOKEN` | unset | Home Assistant's URL and a long-lived access token, for the home location and the fetch action |
+| `EPAPER_HA_URL`, `EPAPER_HA_TOKEN` | unset | Home Assistant's URL and a long-lived access token, for the home location, the message and the fetch action |
 | `EPAPER_FETCH_ACTION` | unset | Action to run through Home Assistant after a new frame, like `esphome.epaper_hall_display_fetch_now`. Unset = the device polls |
+| `EPAPER_MESSAGE_ENTITY` | unset | Home Assistant entity whose state is shown as a large message in place of the departures, like `sensor.hall_message`. Empty state = departures |
 | `EPAPER_LATITUDE`, `EPAPER_LONGITUDE` | unset | Location for the weather (Open-Meteo) and the precipitation graph (MET Norway). Unset = Home Assistant's home location, or no weather without Home Assistant |
 | `EPAPER_TIMEZONE` | `Europe/Oslo` | Clock time zone, unless it comes from Home Assistant with the location |
 | `EPAPER_WEATHER_INTERVAL` | `900` | Seconds between weather requests |

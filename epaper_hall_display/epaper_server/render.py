@@ -27,6 +27,7 @@ DEPARTURES_PER_LINE = 2
 PORTRAIT_WIDTH, PORTRAIT_HEIGHT = HEIGHT, WIDTH
 MARGIN = 20
 HEADER_Y1 = 96  # clock and weather above this line
+BANNER_FONT_SIZES = range(72, 27, -4)
 GRAPH_Y0 = 650  # rain graph below this line
 
 
@@ -49,6 +50,7 @@ def render_dashboard(
     departures: tuple[QuayDepartures, ...] | None = None,
     departures_error: str | None = None,
     show_credits: bool = True,
+    message: str = "",
 ) -> Image.Image:
     """The dashboard, upright in portrait (480x800)."""
     width, height = PORTRAIT_WIDTH, PORTRAIT_HEIGHT
@@ -73,9 +75,12 @@ def render_dashboard(
             draw.text((right, 52), error, font=_font(16), fill=BLACK, anchor="ra")
     draw.line((MARGIN - 4, HEADER_Y1, right + 4, HEADER_Y1), fill=BLACK, width=2)
 
-    # Departures fill the middle. They change every minute like the clock, so
-    # the per-minute partial refresh spans most of the panel either way.
-    if departures is not None:
+    # A message, or else departures, fills the middle. Departures change every
+    # minute like the clock and the rain graph, so the per-minute partial
+    # refresh spans most of the panel either way.
+    if message:
+        draw_banner(draw, (MARGIN - 4, HEADER_Y1 + 12, right + 4, GRAPH_Y0 - 12), message)
+    elif departures is not None:
         box = (MARGIN, HEADER_Y1 + 12, width - 16, GRAPH_Y0 - 10)
         draw_departures(draw, box, now, departures, departures_error, max_scale=1.25)
 
@@ -83,6 +88,42 @@ def render_dashboard(
     draw_precipitation(draw, (12, GRAPH_Y0 + 10, right, height - 8), now, nowcast, nowcast_error, show_credits)
 
     return image
+
+
+def _wrap(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont, width: float) -> list[str]:
+    """Break text between words into lines of at most width pixels; a longer word gets its own line."""
+    lines: list[str] = []
+    for word in text.split():
+        if lines and draw.textlength(f"{lines[-1]} {word}", font=font) <= width:
+            lines[-1] += f" {word}"
+        else:
+            lines.append(word)
+    return lines
+
+
+def draw_banner(draw: ImageDraw.ImageDraw, box: tuple[int, int, int, int], message: str) -> None:
+    """A message in white on black, filling the box, in the largest text that fits.
+
+    What doesn't fit in the smallest size is cut off with an ellipsis.
+    """
+    x0, y0, x1, y1 = box
+    text_w, text_h = x1 - x0 - 48, y1 - y0 - 48
+    for size in BANNER_FONT_SIZES:
+        font, line_h = _font(size), round(size * 1.3)
+        lines = _wrap(draw, message, font, text_w)
+        if len(lines) * line_h <= text_h and all(draw.textlength(line, font=font) <= text_w for line in lines):
+            break
+    else:
+        fitting = text_h // line_h
+        if len(lines) > fitting:
+            lines = [*lines[: fitting - 1], " ".join(lines[fitting - 1 :])]
+        lines = [_fit(draw, line, font, text_w) for line in lines]
+
+    draw.rounded_rectangle(box, radius=12, fill=BLACK)
+    y = (y0 + y1 - (len(lines) - 1) * line_h) / 2
+    for line in lines:
+        draw.text(((x0 + x1) / 2, y), line, font=font, fill=WHITE, anchor="mm")
+        y += line_h
 
 
 def _scale_max(rates: list[float]) -> float:
